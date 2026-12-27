@@ -46,7 +46,8 @@ class MainActivity : ComponentActivity() {
         preferences = GamePreferences(applicationContext)
         soundController = SoundController(
             context = applicationContext,
-            initialVolumeStateIndex = preferences.volumeStateIndex,
+            initialSfxVolumeStateIndex = preferences.volumeStateIndex,
+            initialMusicVolumeStateIndex = preferences.musicVolumeStateIndex,
         )
         leaderboardRepository = LeaderboardRepository(
             preferences = preferences,
@@ -66,7 +67,8 @@ class MainActivity : ComponentActivity() {
         )
 
         setContent {
-            var volumeStateIndex by remember { mutableIntStateOf(soundController.volumeStateIndex) }
+            var sfxVolumeStateIndex by remember { mutableIntStateOf(soundController.sfxVolumeStateIndex) }
+            var musicVolumeStateIndex by remember { mutableIntStateOf(soundController.musicVolumeStateIndex) }
             val lifecycleOwner = LocalLifecycleOwner.current
 
             DisposableEffect(lifecycleOwner) {
@@ -97,7 +99,8 @@ class MainActivity : ComponentActivity() {
 
             FlappyTronScreen(
                 engine = gameEngine,
-                volumeStateIndex = volumeStateIndex,
+                musicVolumeStateIndex = musicVolumeStateIndex,
+                sfxVolumeStateIndex = sfxVolumeStateIndex,
                 currentPlayerId = preferences.playerId,
                 savedPlayerName = preferences.playerName,
                 leaderboardRepository = leaderboardRepository,
@@ -109,10 +112,15 @@ class MainActivity : ComponentActivity() {
                         isDefaultDeck = activeDeck.isDefault,
                     )
                 },
-                onCycleVolume = {
-                    val next = soundController.cycleVolumeState()
+                onCycleMusicVolume = {
+                    val next = soundController.cycleMusicVolumeState()
+                    preferences.musicVolumeStateIndex = next
+                    musicVolumeStateIndex = next
+                },
+                onCycleSfxVolume = {
+                    val next = soundController.cycleSfxVolumeState()
                     preferences.volumeStateIndex = next
-                    volumeStateIndex = next
+                    sfxVolumeStateIndex = next
                 },
                 onExitApp = { finish() },
                 onPhaseChanged = { phase ->

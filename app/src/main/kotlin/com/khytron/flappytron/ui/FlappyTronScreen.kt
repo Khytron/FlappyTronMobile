@@ -165,13 +165,15 @@ private fun rememberUiSpriteAtlas(): UiSpriteAtlas {
 @Composable
 fun FlappyTronScreen(
     engine: FlappyGameEngine,
-    volumeStateIndex: Int,
+    musicVolumeStateIndex: Int,
+    sfxVolumeStateIndex: Int,
     currentPlayerId: String = "",
     savedPlayerName: String = "",
     leaderboardRepository: LeaderboardRepository? = null,
     flashcardRepository: FlashcardRepository? = null,
     onActiveDeckChanged: () -> Unit = {},
-    onCycleVolume: () -> Unit,
+    onCycleMusicVolume: () -> Unit,
+    onCycleSfxVolume: () -> Unit,
     onExitApp: () -> Unit,
     onPhaseChanged: (GamePhase) -> Unit = {},
 ) {
@@ -307,7 +309,8 @@ fun FlappyTronScreen(
             highScore = observedHighScore,
             speedMultiplier = observedSpeedMultiplier,
             activeModifier = observedModifier,
-            volumeStateIndex = volumeStateIndex,
+            musicVolumeStateIndex = musicVolumeStateIndex,
+            sfxVolumeStateIndex = sfxVolumeStateIndex,
             pixelFont = pixelFont,
             onExitClick = onExitApp,
             onLeaderboardClick = {
@@ -327,7 +330,8 @@ fun FlappyTronScreen(
                 engine.resumeGame()
                 syncObservedState()
             },
-            onVolumeClick = onCycleVolume,
+            onMusicVolumeClick = onCycleMusicVolume,
+            onSfxVolumeClick = onCycleSfxVolume,
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(safeTopInsets)
@@ -614,14 +618,16 @@ private fun TopHudOverlay(
     highScore: Int,
     speedMultiplier: Float,
     activeModifier: GameModifier,
-    volumeStateIndex: Int,
+    musicVolumeStateIndex: Int,
+    sfxVolumeStateIndex: Int,
     pixelFont: FontFamily,
     onExitClick: () -> Unit,
     onLeaderboardClick: () -> Unit,
     onFlashcardsClick: () -> Unit,
     onPauseClick: () -> Unit,
     onResumeClick: () -> Unit,
-    onVolumeClick: () -> Unit,
+    onMusicVolumeClick: () -> Unit,
+    onSfxVolumeClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var scorePopToggle by remember { mutableStateOf(false) }
@@ -670,10 +676,16 @@ private fun TopHudOverlay(
                 else -> Unit
             }
 
-            PixelVolumeIconButton(
-                volumeStateIndex = volumeStateIndex,
+            PixelMusicVolumeIconButton(
+                volumeStateIndex = musicVolumeStateIndex,
                 size = 44.dp,
-                onClick = onVolumeClick,
+                onClick = onMusicVolumeClick,
+            )
+
+            PixelVolumeIconButton(
+                volumeStateIndex = sfxVolumeStateIndex,
+                size = 44.dp,
+                onClick = onSfxVolumeClick,
             )
 
             if (phase == GamePhase.MENU) {
@@ -1876,6 +1888,50 @@ internal fun RetroSquareIconButton(
 }
 
 @Composable
+private fun PixelMusicVolumeIconButton(
+    volumeStateIndex: Int,
+    size: Dp,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val level = volumeStateIndex.coerceIn(0, 3)
+    RetroSquareIconButton(
+        size = size,
+        contentDescription = "Music Volume",
+        onClick = onClick,
+        modifier = modifier,
+    ) {
+        val u = this.size.minDimension / 10f
+        val noteColor = if (level == 0) ArcadeCoral else ArcadePurple
+        // Crisp pixel eighth note (stem + flag + notehead)
+        drawRect(noteColor, topLeft = Offset(3.1f * u, 1.4f * u), size = Size(1.3f * u, 5.8f * u))
+        drawRect(noteColor, topLeft = Offset(3.1f * u, 1.4f * u), size = Size(3.0f * u, 1.3f * u))
+        drawRect(noteColor, topLeft = Offset(4.8f * u, 2.5f * u), size = Size(1.3f * u, 1.4f * u))
+        drawRect(noteColor, topLeft = Offset(1.0f * u, 6.0f * u), size = Size(3.4f * u, 2.6f * u))
+
+        if (level == 0) {
+            // Mute pixel X
+            drawRect(ArcadeCoral, topLeft = Offset(6.5f * u, 3.2f * u), size = Size(1.2f * u, 1.2f * u))
+            drawRect(ArcadeCoral, topLeft = Offset(8.5f * u, 3.2f * u), size = Size(1.2f * u, 1.2f * u))
+            drawRect(ArcadeCoral, topLeft = Offset(7.5f * u, 4.4f * u), size = Size(1.2f * u, 1.2f * u))
+            drawRect(ArcadeCoral, topLeft = Offset(6.5f * u, 5.6f * u), size = Size(1.2f * u, 1.2f * u))
+            drawRect(ArcadeCoral, topLeft = Offset(8.5f * u, 5.6f * u), size = Size(1.2f * u, 1.2f * u))
+        } else {
+            // Stepped music level bars for Low (1), Medium (2), High (3)
+            if (level >= 1) {
+                drawRect(ArcadeGreen, topLeft = Offset(6.6f * u, 5.8f * u), size = Size(1.0f * u, 2.2f * u))
+            }
+            if (level >= 2) {
+                drawRect(ArcadeGreen, topLeft = Offset(7.9f * u, 4.2f * u), size = Size(1.0f * u, 3.8f * u))
+            }
+            if (level >= 3) {
+                drawRect(ArcadeGreen, topLeft = Offset(9.2f * u, 2.6f * u), size = Size(1.0f * u, 5.4f * u))
+            }
+        }
+    }
+}
+
+@Composable
 private fun PixelVolumeIconButton(
     volumeStateIndex: Int,
     size: Dp,
@@ -1885,7 +1941,7 @@ private fun PixelVolumeIconButton(
     val level = volumeStateIndex.coerceIn(0, 3)
     RetroSquareIconButton(
         size = size,
-        contentDescription = "Volume",
+        contentDescription = "Sound Effects Volume",
         onClick = onClick,
         modifier = modifier,
     ) {
@@ -2220,8 +2276,10 @@ private fun FlappyTronMenuPreview() {
     val previewEngine = remember { FlappyGameEngine(initialHighScore = 12) }
     FlappyTronScreen(
         engine = previewEngine,
-        volumeStateIndex = 3,
-        onCycleVolume = {},
+        musicVolumeStateIndex = 3,
+        sfxVolumeStateIndex = 3,
+        onCycleMusicVolume = {},
+        onCycleSfxVolume = {},
         onExitApp = {},
     )
 }

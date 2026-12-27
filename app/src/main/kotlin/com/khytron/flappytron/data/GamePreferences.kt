@@ -20,6 +20,12 @@ class GamePreferences(context: Context) {
             prefs.edit { putInt(KEY_VOLUME_STATE, value.coerceIn(0, 3)) }
         }
 
+    var musicVolumeStateIndex: Int
+        get() = prefs.getInt(KEY_MUSIC_VOLUME_STATE, DEFAULT_VOLUME_STATE).coerceIn(0, 3)
+        set(value) {
+            prefs.edit { putInt(KEY_MUSIC_VOLUME_STATE, value.coerceIn(0, 3)) }
+        }
+
     /** Stable unique ID per install so re-uploading a PB replaces the player's previous entry. */
     val playerId: String
         get() {
@@ -58,6 +64,7 @@ class GamePreferences(context: Context) {
         private const val PREFS_NAME = "flappytron_prefs"
         private const val KEY_HIGH_SCORE = "high_score"
         private const val KEY_VOLUME_STATE = "volume_state"
+        private const val KEY_MUSIC_VOLUME_STATE = "music_volume_state"
         private const val KEY_PLAYER_ID = "player_id"
         private const val KEY_PLAYER_NAME = "player_name"
         private const val KEY_LOCAL_LEADERBOARD = "local_leaderboard_json"

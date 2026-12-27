@@ -16,7 +16,8 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class SoundController(
     context: Context,
-    initialVolumeStateIndex: Int = 3,
+    initialSfxVolumeStateIndex: Int = 3,
+    initialMusicVolumeStateIndex: Int = 3,
 ) {
     private val appContext = context.applicationContext
 
@@ -44,11 +45,18 @@ class SoundController(
     private var released = false
 
     @Volatile
-    var volumeStateIndex: Int = initialVolumeStateIndex.coerceIn(0, 3)
+    var sfxVolumeStateIndex: Int = initialSfxVolumeStateIndex.coerceIn(0, 3)
         private set
 
-    val volumeLevel: Float
-        get() = VOLUME_LEVELS[volumeStateIndex]
+    @Volatile
+    var musicVolumeStateIndex: Int = initialMusicVolumeStateIndex.coerceIn(0, 3)
+        private set
+
+    val sfxVolumeLevel: Float
+        get() = VOLUME_LEVELS[sfxVolumeStateIndex]
+
+    val musicVolumeLevel: Float
+        get() = VOLUME_LEVELS[musicVolumeStateIndex]
 
     init {
         val audioAttributes = AudioAttributes.Builder()
@@ -74,7 +82,7 @@ class SoundController(
     }
 
     private fun bgmVolume(fadeFactor: Float): Float =
-        (volumeLevel * BGM_VOLUME_SCALE * fadeFactor).coerceIn(0f, 1f)
+        (musicVolumeLevel * BGM_VOLUME_SCALE * fadeFactor).coerceIn(0f, 1f)
 
     private fun startInitialBiome(biomeIndex: Int) {
         if (released) return
@@ -84,7 +92,7 @@ class SoundController(
         activeFadeFactor = 1.0f
         safeSetVolume(player, bgmVolume(1.0f))
         activePlayer = player
-        if (isAppInForeground && volumeLevel > 0f) {
+        if (isAppInForeground && musicVolumeLevel > 0f) {
             safeStart(player)
         }
     }
@@ -112,7 +120,7 @@ class SoundController(
             activeFadeFactor = 0.0f
             safeSetVolume(nextPlayer, 0f)
             activePlayer = nextPlayer
-            if (isAppInForeground && volumeLevel > 0f) {
+            if (isAppInForeground && musicVolumeLevel > 0f) {
                 safeStart(nextPlayer)
             }
 
@@ -131,7 +139,7 @@ class SoundController(
 
             activePlayer?.let { p ->
                 safeSetVolume(p, bgmVolume(activeFadeFactor))
-                if (isAppInForeground && volumeLevel > 0f && !safeIsPlaying(p)) {
+                if (isAppInForeground && musicVolumeLevel > 0f && !safeIsPlaying(p)) {
                     safeStart(p)
                 }
             }
@@ -160,15 +168,20 @@ class SoundController(
         }
     }
 
-    fun cycleVolumeState(): Int {
-        volumeStateIndex = (volumeStateIndex + 1) % VOLUME_LEVELS.size
-        audioExecutor.execute { applyVolume() }
-        return volumeStateIndex
+    fun cycleSfxVolumeState(): Int {
+        sfxVolumeStateIndex = (sfxVolumeStateIndex + 1) % VOLUME_LEVELS.size
+        return sfxVolumeStateIndex
     }
 
-    private fun applyVolume() {
+    fun cycleMusicVolumeState(): Int {
+        musicVolumeStateIndex = (musicVolumeStateIndex + 1) % VOLUME_LEVELS.size
+        audioExecutor.execute { applyMusicVolume() }
+        return musicVolumeStateIndex
+    }
+
+    private fun applyMusicVolume() {
         if (released) return
-        val vol = volumeLevel
+        val vol = musicVolumeLevel
         activePlayer?.let { player ->
             safeSetVolume(player, bgmVolume(activeFadeFactor))
             if (vol <= 0f) {
@@ -195,8 +208,8 @@ class SoundController(
     fun playWarning() = playSfx(warningId, gainScale = 0.95f)
 
     private fun playSfx(soundId: Int, gainScale: Float = 1.0f) {
-        if (released || volumeLevel <= 0f || soundId == 0) return
-        val vol = (volumeLevel * gainScale).coerceIn(0f, 1f)
+        if (released || sfxVolumeLevel <= 0f || soundId == 0) return
+        val vol = (sfxVolumeLevel * gainScale).coerceIn(0f, 1f)
         soundPool.play(soundId, vol, vol, 1, 0, 1.0f)
     }
 
@@ -204,7 +217,7 @@ class SoundController(
         isAppInForeground = true
         if (released) return
         audioExecutor.execute {
-            if (released || !isAppInForeground || volumeLevel <= 0f) return@execute
+            if (released || !isAppInForeground || musicVolumeLevel <= 0f) return@execute
             activePlayer?.let { p ->
                 safeSetVolume(p, bgmVolume(activeFadeFactor))
                 if (!safeIsPlaying(p)) safeStart(p)
@@ -280,8 +293,8 @@ class SoundController(
     companion object {
         // Exact volume levels from volumeScript.cs: Mute, Low, Medium, High
         private val VOLUME_LEVELS = floatArrayOf(0.0f, 0.33f, 0.66f, 1.0f)
-        // Balanced BGM mix ceiling so music feels lively without overpowering SFX
-        private const val BGM_VOLUME_SCALE = 0.62f
+        // Gentle BGM mix ceiling so music stays chill and never distracts from gameplay/SFX
+        private const val BGM_VOLUME_SCALE = 0.55f
         private const val CROSSFADE_STEPS = 14
         private const val CROSSFADE_STEP_MS = 100L
 
