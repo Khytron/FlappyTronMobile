@@ -50,7 +50,7 @@ sealed interface GameEvent {
     data object Swoosh : GameEvent
     data object Warning : GameEvent
     data class BiomeChanged(val biomeIndex: Int) : GameEvent
-    data class HighScoreUpdated(val highScore: Int) : GameEvent
+    data class HighScoreUpdated(val highScore: Int, val isHardMode: Boolean = false) : GameEvent
 }
 
 data class PipePair(
@@ -85,6 +85,7 @@ data class PipePair(
  */
 class FlappyGameEngine(
     initialHighScore: Int = 0,
+    initialHardHighScore: Int = 0,
     private val random: Random = Random.Default,
     private val onEvent: (GameEvent) -> Unit = {},
 ) {
@@ -212,7 +213,7 @@ class FlappyGameEngine(
     var hardMode: Boolean = false
         private set
     val isHardModeUnlocked: Boolean
-        get() = highScore >= HARD_MODE_UNLOCK_PB
+        get() = normalHighScore >= HARD_MODE_UNLOCK_PB
     val currentStartSpeedMultiplier: Float
         get() = if (hardMode) HARD_START_SPEED_MULTIPLIER else 1.0f
     val currentMaxSpeedMultiplier: Float
@@ -234,13 +235,17 @@ class FlappyGameEngine(
     }
     private var wingAnimTimer: Float = 0f
 
-    // Scoring & progression
+    // Scoring & progression (separate PBs for Normal Mode and Hard Mode)
     var score: Int = 0
         private set
     var pipesCleared: Int = 0
         private set
-    var highScore: Int = initialHighScore
+    var normalHighScore: Int = initialHighScore
         private set
+    var hardHighScore: Int = initialHardHighScore
+        private set
+    val highScore: Int
+        get() = if (hardMode) hardHighScore else normalHighScore
     var isNewHighScore: Boolean = false
         private set
 
@@ -556,10 +561,18 @@ class FlappyGameEngine(
 
     private fun updateHighScoreIfNeeded() {
         if (!isUsingDefaultDeck) return
-        if (score > highScore) {
-            highScore = score
-            isNewHighScore = true
-            onEvent(GameEvent.HighScoreUpdated(highScore))
+        if (hardMode) {
+            if (score > hardHighScore) {
+                hardHighScore = score
+                isNewHighScore = true
+                onEvent(GameEvent.HighScoreUpdated(hardHighScore, isHardMode = true))
+            }
+        } else {
+            if (score > normalHighScore) {
+                normalHighScore = score
+                isNewHighScore = true
+                onEvent(GameEvent.HighScoreUpdated(normalHighScore, isHardMode = false))
+            }
         }
     }
 

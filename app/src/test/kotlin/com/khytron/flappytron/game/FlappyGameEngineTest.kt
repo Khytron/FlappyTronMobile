@@ -532,4 +532,44 @@ class FlappyGameEngineTest {
         assertTrue(unlockedEngine.setHardMode(true))
         assertTrue(unlockedEngine.hardMode)
     }
+
+    @Test
+    fun normalAndHardModeMaintainSeparatePersonalBests() {
+        val events = mutableListOf<GameEvent>()
+        val engine = FlappyGameEngine(
+            initialHighScore = 120,
+            initialHardHighScore = 2,
+            random = Random(55),
+        ) { events += it }
+
+        // Starts in Normal Mode
+        assertEquals(120, engine.highScore)
+        assertEquals(120, engine.normalHighScore)
+        assertEquals(2, engine.hardHighScore)
+        assertTrue(engine.isHardModeUnlocked)
+
+        // Switching to Hard Mode swaps active PB to Hard PB while staying unlocked!
+        assertTrue(engine.setHardMode(true))
+        assertEquals(2, engine.highScore)
+        assertTrue(engine.isHardModeUnlocked)
+
+        // Beat Hard Mode PB (score 4 > 2) and end run
+        engine.startGame(withInitialFlap = false)
+        autopilotToPipes(engine, 4)
+        var ticks = 0
+        while (engine.phase == GamePhase.PLAYING && ticks < 200) {
+            engine.update(0.03f)
+            ticks++
+        }
+        assertEquals(GamePhase.QUIZ, engine.phase)
+        assertFalse(engine.submitQuizAnswer("wrong answer"))
+        assertEquals(GamePhase.GAME_OVER, engine.phase)
+        assertTrue(engine.hardHighScore >= 4)
+        assertEquals(120, engine.normalHighScore)
+        assertTrue(events.any { it is GameEvent.HighScoreUpdated && it.isHardMode })
+
+        // Switching back to Normal Mode restores Normal PB cleanly
+        assertTrue(engine.setHardMode(false))
+        assertEquals(120, engine.highScore)
+    }
 }

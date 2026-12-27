@@ -59,6 +59,7 @@ class MainActivity : ComponentActivity() {
         )
         gameEngine = FlappyGameEngine(
             initialHighScore = preferences.highScore,
+            initialHardHighScore = preferences.hardHighScore,
             onEvent = ::handleGameEvent,
         )
         val effectiveHardMode = preferences.hardModeEnabled &&
@@ -77,7 +78,8 @@ class MainActivity : ComponentActivity() {
             var sfxVolumeStateIndex by remember { mutableIntStateOf(soundController.sfxVolumeStateIndex) }
             var musicVolumeStateIndex by remember { mutableIntStateOf(soundController.musicVolumeStateIndex) }
             var hardModeEnabled by remember { mutableStateOf(effectiveHardMode) }
-            var lastUploadedLeaderboardScore by remember { mutableIntStateOf(preferences.lastUploadedLeaderboardScore) }
+            var lastUploadedNormalLbScore by remember { mutableIntStateOf(preferences.lastUploadedLeaderboardScore) }
+            var lastUploadedHardLbScore by remember { mutableIntStateOf(preferences.lastUploadedHardLeaderboardScore) }
             val lifecycleOwner = LocalLifecycleOwner.current
 
             DisposableEffect(lifecycleOwner) {
@@ -113,7 +115,8 @@ class MainActivity : ComponentActivity() {
                 currentPlayerId = preferences.playerId,
                 savedPlayerName = preferences.playerName,
                 hardModeEnabled = hardModeEnabled,
-                lastUploadedLeaderboardScore = lastUploadedLeaderboardScore,
+                lastUploadedNormalLbScore = lastUploadedNormalLbScore,
+                lastUploadedHardLbScore = lastUploadedHardLbScore,
                 leaderboardRepository = leaderboardRepository,
                 flashcardRepository = flashcardRepository,
                 onToggleHardMode = {
@@ -123,10 +126,17 @@ class MainActivity : ComponentActivity() {
                         preferences.hardModeEnabled = next
                     }
                 },
-                onUploadedScoreUpdated = { uploadedScore ->
-                    if (uploadedScore > lastUploadedLeaderboardScore) {
-                        lastUploadedLeaderboardScore = uploadedScore
-                        preferences.lastUploadedLeaderboardScore = uploadedScore
+                onUploadedScoreUpdated = { isHard, uploadedScore ->
+                    if (isHard) {
+                        if (uploadedScore > lastUploadedHardLbScore) {
+                            lastUploadedHardLbScore = uploadedScore
+                            preferences.lastUploadedHardLeaderboardScore = uploadedScore
+                        }
+                    } else {
+                        if (uploadedScore > lastUploadedNormalLbScore) {
+                            lastUploadedNormalLbScore = uploadedScore
+                            preferences.lastUploadedLeaderboardScore = uploadedScore
+                        }
                     }
                 },
                 onActiveDeckChanged = {
@@ -172,7 +182,13 @@ class MainActivity : ComponentActivity() {
             GameEvent.Swoosh -> soundController.playSwoosh()
             GameEvent.Warning -> soundController.playWarning()
             is GameEvent.BiomeChanged -> soundController.setBiome(event.biomeIndex)
-            is GameEvent.HighScoreUpdated -> preferences.highScore = event.highScore
+            is GameEvent.HighScoreUpdated -> {
+                if (event.isHardMode) {
+                    preferences.hardHighScore = event.highScore
+                } else {
+                    preferences.highScore = event.highScore
+                }
+            }
         }
     }
 

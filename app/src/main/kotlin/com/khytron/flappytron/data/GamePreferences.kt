@@ -66,6 +66,24 @@ class GamePreferences(context: Context) {
             prefs.edit { putInt(KEY_LAST_UPLOADED_LB_SCORE, value) }
         }
 
+    var hardHighScore: Int
+        get() = prefs.getInt(KEY_HARD_HIGH_SCORE, 0)
+        set(value) {
+            prefs.edit { putInt(KEY_HARD_HIGH_SCORE, value) }
+        }
+
+    var lastUploadedHardLeaderboardScore: Int
+        get() = prefs.getInt(KEY_LAST_UPLOADED_HARD_LB_SCORE, 0)
+        set(value) {
+            prefs.edit { putInt(KEY_LAST_UPLOADED_HARD_LB_SCORE, value) }
+        }
+
+    var localHardLeaderboardJson: String
+        get() = prefs.getString(KEY_LOCAL_HARD_LEADERBOARD, "{}") ?: "{}"
+        set(value) {
+            prefs.edit { putString(KEY_LOCAL_HARD_LEADERBOARD, value) }
+        }
+
     var hardModeEnabled: Boolean
         get() = prefs.getBoolean(KEY_HARD_MODE, false)
         set(value) {
@@ -83,6 +101,9 @@ class GamePreferences(context: Context) {
         private const val KEY_CUSTOM_FLASHCARDS = "custom_flashcards_json"
         private const val KEY_ACTIVE_FLASHCARD_DECK_ID = "active_flashcard_deck_id"
         private const val KEY_LAST_UPLOADED_LB_SCORE = "last_uploaded_lb_score"
+        private const val KEY_HARD_HIGH_SCORE = "hard_high_score"
+        private const val KEY_LAST_UPLOADED_HARD_LB_SCORE = "last_uploaded_hard_lb_score"
+        private const val KEY_LOCAL_HARD_LEADERBOARD = "local_hard_leaderboard_json"
         private const val KEY_HARD_MODE = "hard_mode_enabled"
         const val DEFAULT_FLASHCARD_DECK_ID = "default_science"
         const val DEFAULT_VOLUME_STATE = 3 // High (1.0f)

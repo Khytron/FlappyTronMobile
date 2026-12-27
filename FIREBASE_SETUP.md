@@ -24,6 +24,14 @@ Until you paste your database URL, the leaderboard automatically runs in **local
            ".write": true,
            ".validate": "newData.hasChildren(['name', 'score', 'updatedAt']) && newData.child('name').isString() && newData.child('name').val().matches(/^[A-Za-z0-9]{1,15}$/) && newData.child('score').isNumber() && newData.child('score').val() > 0 && newData.child('score').val() < 100000 && newData.child('updatedAt').isNumber()"
          }
+       },
+       "leaderboard_hard": {
+         ".read": true,
+         ".indexOn": ["score"],
+         "$playerId": {
+           ".write": true,
+           ".validate": "newData.hasChildren(['name', 'score', 'updatedAt']) && newData.child('name').isString() && newData.child('name').val().matches(/^[A-Za-z0-9]{1,15}$/) && newData.child('score').isNumber() && newData.child('score').val() > 0 && newData.child('score').val() < 100000 && newData.child('updatedAt').isNumber()"
+         }
        }
      }
    }

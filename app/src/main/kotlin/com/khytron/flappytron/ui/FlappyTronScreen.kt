@@ -171,11 +171,12 @@ fun FlappyTronScreen(
     currentPlayerId: String = "",
     savedPlayerName: String = "",
     hardModeEnabled: Boolean = false,
-    lastUploadedLeaderboardScore: Int = 0,
+    lastUploadedNormalLbScore: Int = 0,
+    lastUploadedHardLbScore: Int = 0,
     leaderboardRepository: LeaderboardRepository? = null,
     flashcardRepository: FlashcardRepository? = null,
     onToggleHardMode: () -> Unit = {},
-    onUploadedScoreUpdated: (Int) -> Unit = {},
+    onUploadedScoreUpdated: (Boolean, Int) -> Unit = { _, _ -> },
     onActiveDeckChanged: () -> Unit = {},
     onCycleMusicVolume: () -> Unit,
     onCycleSfxVolume: () -> Unit,
@@ -189,6 +190,7 @@ fun FlappyTronScreen(
     var observedPhase by remember { mutableStateOf(engine.phase) }
     var observedScore by remember { mutableIntStateOf(engine.score) }
     var observedHighScore by remember { mutableIntStateOf(engine.highScore) }
+    var observedNormalHighScore by remember { mutableIntStateOf(engine.normalHighScore) }
     var observedCountdown by remember { mutableIntStateOf(engine.countdownDigit) }
     var observedSpeedMultiplier by remember { mutableFloatStateOf(engine.speedMultiplier) }
     var observedModifier by remember { mutableStateOf(engine.activeModifier) }
@@ -204,25 +206,26 @@ fun FlappyTronScreen(
     var showLeaderboardDialog by remember { mutableStateOf(false) }
     var showFlashcardsDialog by remember { mutableStateOf(false) }
     var showHardModeLockedDialog by remember { mutableStateOf(false) }
-    val isHardModeUnlocked = observedHighScore >= FlappyGameEngine.HARD_MODE_UNLOCK_PB
+    val isHardModeUnlocked = observedNormalHighScore >= FlappyGameEngine.HARD_MODE_UNLOCK_PB
     var activeDeckTitle by remember { mutableStateOf(flashcardRepository?.getActiveDeck()?.title ?: "") }
     var activeDeckIsCustom by remember { mutableStateOf(flashcardRepository?.getActiveDeck()?.isDefault == false) }
     var showUploadDialog by remember { mutableStateOf(false) }
     var hasUploadedCurrentPb by remember { mutableStateOf(false) }
+    var leaderboardTabHard by remember { mutableStateOf(hardModeEnabled) }
     var leaderboardLoading by remember { mutableStateOf(false) }
     var leaderboardData by remember { mutableStateOf<LeaderboardFetchResult?>(null) }
     var uploadPlayerName by remember { mutableStateOf(LeaderboardRepository.sanitizePlayerName(savedPlayerName)) }
     var uploadSubmitting by remember { mutableStateOf(false) }
     var uploadError by remember { mutableStateOf<String?>(null) }
 
-    fun refreshLeaderboard() {
+    fun refreshLeaderboard(forHardMode: Boolean = leaderboardTabHard) {
         val repo = leaderboardRepository ?: return
         leaderboardLoading = true
         coroutineScope.launch {
-            val fetched = repo.fetchTopScores()
+            val fetched = repo.fetchTopScores(isHardMode = forHardMode)
             leaderboardData = fetched
             fetched.entries.firstOrNull { it.playerId == currentPlayerId }?.let { mine ->
-                onUploadedScoreUpdated(mine.score)
+                onUploadedScoreUpdated(forHardMode, mine.score)
             }
             leaderboardLoading = false
         }
@@ -244,6 +247,9 @@ fun FlappyTronScreen(
         }
         if (observedScore != engine.score) observedScore = engine.score
         if (observedHighScore != engine.highScore) observedHighScore = engine.highScore
+        if (observedNormalHighScore != engine.normalHighScore) {
+            observedNormalHighScore = engine.normalHighScore
+        }
         if (observedCountdown != engine.countdownDigit) observedCountdown = engine.countdownDigit
         if (abs(observedSpeedMultiplier - engine.speedMultiplier) > 0.01f) {
             observedSpeedMultiplier = engine.speedMultiplier
@@ -266,8 +272,13 @@ fun FlappyTronScreen(
         }
     }
 
+    LaunchedEffect(hardModeEnabled) {
+        syncObservedState()
+    }
+
     val safeTopInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout)
     val anyModalOpen = showLeaderboardDialog || showUploadDialog || showFlashcardsDialog || showHardModeLockedDialog
+    val activeModeUploadedScore = if (hardModeEnabled) lastUploadedHardLbScore else lastUploadedNormalLbScore
 
     Box(
         modifier = Modifier
@@ -335,8 +346,9 @@ fun FlappyTronScreen(
                 }
             },
             onLeaderboardClick = {
+                leaderboardTabHard = hardModeEnabled
                 showLeaderboardDialog = true
-                refreshLeaderboard()
+                refreshLeaderboard(hardModeEnabled)
             },
             onFlashcardsClick = {
                 if (flashcardRepository != null) {
@@ -420,7 +432,7 @@ fun FlappyTronScreen(
                 GameOverOverlay(
                     score = observedScore,
                     highScore = observedHighScore,
-                    lastUploadedLeaderboardScore = lastUploadedLeaderboardScore,
+                    lastUploadedLeaderboardScore = activeModeUploadedScore,
                     isNewHighScore = engine.isNewHighScore,
                     isUsingDefaultDeck = engine.isUsingDefaultDeck,
                     hasUploadedPb = hasUploadedCurrentPb,
@@ -431,8 +443,9 @@ fun FlappyTronScreen(
                         showUploadDialog = true
                     },
                     onLeaderboardClick = {
+                        leaderboardTabHard = hardModeEnabled
                         showLeaderboardDialog = true
-                        refreshLeaderboard()
+                        refreshLeaderboard(hardModeEnabled)
                     },
                     onMainMenuClick = {
                         engine.returnToMenu()
@@ -446,10 +459,11 @@ fun FlappyTronScreen(
             GamePhase.PLAYING -> Unit
         }
 
-        // Upload Personal Best modal
+        // Upload Realtime Run Score modal
         if (showUploadDialog) {
             UploadScoreOverlay(
-                score = observedHighScore,
+                score = observedScore,
+                isHardMode = hardModeEnabled,
                 playerName = uploadPlayerName,
                 isSubmitting = uploadSubmitting,
                 errorMessage = uploadError,
@@ -462,7 +476,7 @@ fun FlappyTronScreen(
                 onSubmit = {
                     val repo = leaderboardRepository
                     if (!engine.isUsingDefaultDeck) {
-                        uploadError = "Switch to Default deck to upload PB."
+                        uploadError = "Switch to Default deck to upload score."
                     } else if (repo == null) {
                         uploadError = "Leaderboard unavailable."
                     } else if (!LeaderboardRepository.isValidPlayerName(uploadPlayerName)) {
@@ -470,12 +484,19 @@ fun FlappyTronScreen(
                     } else {
                         uploadSubmitting = true
                         uploadError = null
+                        val uploadScore = observedScore
+                        val uploadIsHard = hardModeEnabled
                         coroutineScope.launch {
-                            val result = repo.uploadPersonalBest(uploadPlayerName, observedHighScore)
+                            val result = repo.uploadPersonalBest(
+                                rawName = uploadPlayerName,
+                                score = uploadScore,
+                                isHardMode = uploadIsHard,
+                            )
                             uploadSubmitting = false
                             result.onSuccess { fetched ->
                                 hasUploadedCurrentPb = true
-                                onUploadedScoreUpdated(observedHighScore)
+                                onUploadedScoreUpdated(uploadIsHard, uploadScore)
+                                leaderboardTabHard = uploadIsHard
                                 leaderboardData = fetched
                                 showUploadDialog = false
                                 showLeaderboardDialog = true
@@ -493,14 +514,22 @@ fun FlappyTronScreen(
             )
         }
 
-        // Global Leaderboard modal
+        // Global Leaderboard modal (separate NORMAL and HARD tabs)
         if (showLeaderboardDialog) {
             LeaderboardOverlay(
                 fetchResult = leaderboardData,
                 isLoading = leaderboardLoading,
+                isHardTab = leaderboardTabHard,
                 currentPlayerId = currentPlayerId,
                 pixelFont = pixelFont,
-                onRefresh = { refreshLeaderboard() },
+                onSelectTab = { hard ->
+                    if (leaderboardTabHard != hard) {
+                        leaderboardTabHard = hard
+                        leaderboardData = null
+                        refreshLeaderboard(hard)
+                    }
+                },
+                onRefresh = { refreshLeaderboard(leaderboardTabHard) },
                 onClose = { showLeaderboardDialog = false },
             )
         }
@@ -523,7 +552,7 @@ fun FlappyTronScreen(
         // Hard Mode locked notice modal
         if (showHardModeLockedDialog) {
             HardModeLockedOverlay(
-                currentHighScore = observedHighScore,
+                currentHighScore = observedNormalHighScore,
                 pixelFont = pixelFont,
                 onDismiss = { showHardModeLockedDialog = false },
             )
@@ -841,10 +870,10 @@ private fun TopHudOverlay(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        text = "BEST",
+                        text = if (hardModeEnabled) "HARD BEST" else "BEST",
                         fontFamily = pixelFont,
                         fontSize = 13.sp,
-                        color = ArcadeAmber,
+                        color = if (hardModeEnabled) ArcadeCoral else ArcadeAmber,
                         textAlign = TextAlign.Center,
                     )
                     Text(
@@ -1461,10 +1490,10 @@ private fun GameOverOverlay(
                             textAlign = TextAlign.Center,
                         )
                     }
-                } else if (highScore > 0 && highScore > lastUploadedLeaderboardScore) {
+                } else if (score > 0 && score > lastUploadedLeaderboardScore) {
                     Spacer(modifier = Modifier.height(14.dp))
                     RetroAccentButton(
-                        label = "UPLOAD TO LB ($highScore)",
+                        label = "UPLOAD TO LB ($score)",
                         pixelFont = pixelFont,
                         backgroundColor = ArcadeAmber,
                         onClick = onUploadPbClick,
@@ -1510,6 +1539,7 @@ private fun GameOverOverlay(
 @Composable
 private fun UploadScoreOverlay(
     score: Int,
+    isHardMode: Boolean,
     playerName: String,
     isSubmitting: Boolean,
     errorMessage: String?,
@@ -1543,12 +1573,12 @@ private fun UploadScoreOverlay(
         ) {
             Box(
                 modifier = Modifier
-                    .background(ArcadeAmber, RoundedCornerShape(4.dp))
+                    .background(if (isHardMode) ArcadeCoral else ArcadeAmber, RoundedCornerShape(4.dp))
                     .border(2.dp, PanelBorder, RoundedCornerShape(4.dp))
                     .padding(horizontal = 14.dp, vertical = 5.dp),
             ) {
                 Text(
-                    text = "NEW PERSONAL BEST!",
+                    text = if (isHardMode) "HARD MODE UPLOAD" else "LEADERBOARD UPLOAD",
                     fontFamily = pixelFont,
                     fontSize = 22.sp,
                     color = Color.White,
@@ -1693,8 +1723,10 @@ private fun UploadScoreOverlay(
 private fun LeaderboardOverlay(
     fetchResult: LeaderboardFetchResult?,
     isLoading: Boolean,
+    isHardTab: Boolean,
     currentPlayerId: String,
     pixelFont: FontFamily,
+    onSelectTab: (Boolean) -> Unit,
     onRefresh: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -1713,15 +1745,43 @@ private fun LeaderboardOverlay(
         ) {
             Box(
                 modifier = Modifier
-                    .background(ArcadeAmber, RoundedCornerShape(4.dp))
+                    .background(if (isHardTab) ArcadeCoral else ArcadeAmber, RoundedCornerShape(4.dp))
                     .border(2.dp, PanelBorder, RoundedCornerShape(4.dp))
                     .padding(horizontal = 16.dp, vertical = 5.dp),
             ) {
                 Text(
-                    text = "GLOBAL LEADERBOARD",
+                    text = if (isHardTab) "HARD LEADERBOARD" else "NORMAL LEADERBOARD",
                     fontFamily = pixelFont,
-                    fontSize = 22.sp,
+                    fontSize = 20.sp,
                     color = Color.White,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                RetroAccentButton(
+                    label = "NORMAL",
+                    pixelFont = pixelFont,
+                    backgroundColor = if (!isHardTab) ArcadeAmber else PanelBevelBottom,
+                    textColor = if (!isHardTab) Color.White else FlappyDarkText,
+                    onClick = { onSelectTab(false) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(36.dp),
+                )
+                RetroAccentButton(
+                    label = "HARD",
+                    pixelFont = pixelFont,
+                    backgroundColor = if (isHardTab) ArcadeCoral else PanelBevelBottom,
+                    textColor = if (isHardTab) Color.White else FlappyDarkText,
+                    onClick = { onSelectTab(true) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(36.dp),
                 )
             }
 

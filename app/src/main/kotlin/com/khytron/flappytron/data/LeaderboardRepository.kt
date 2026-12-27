@@ -39,21 +39,33 @@ class LeaderboardRepository(
             (normalizedBaseUrl.contains("firebaseio.com", ignoreCase = true) ||
                 normalizedBaseUrl.contains("firebasedatabase.app", ignoreCase = true))
 
-    suspend fun fetchTopScores(limit: Int = 50): LeaderboardFetchResult = withContext(Dispatchers.IO) {
+    suspend fun fetchTopScores(
+        isHardMode: Boolean = false,
+        limit: Int = 50,
+    ): LeaderboardFetchResult = withContext(Dispatchers.IO) {
+        val localJson = if (isHardMode) preferences.localHardLeaderboardJson else preferences.localLeaderboardJson
+        val node = if (isHardMode) "leaderboard_hard" else "leaderboard"
+
         if (!isCloudConfigured) {
             return@withContext LeaderboardFetchResult(
-                entries = parseEntriesJson(preferences.localLeaderboardJson).take(limit),
+                entries = parseEntriesJson(localJson).take(limit),
                 isGlobalCloud = false,
             )
         }
 
         try {
-            val endpoint = "$normalizedBaseUrl/leaderboard.json?orderBy=%22score%22&limitToLast=$limit"
+            val endpoint = "$normalizedBaseUrl/$node.json?orderBy=%22score%22&limitToLast=$limit"
             val responseText = httpGet(endpoint)
             val entries = parseEntriesJson(responseText).take(limit)
             entries.firstOrNull { it.playerId == preferences.playerId }?.let { mine ->
-                if (mine.score > preferences.lastUploadedLeaderboardScore) {
-                    preferences.lastUploadedLeaderboardScore = mine.score
+                if (isHardMode) {
+                    if (mine.score > preferences.lastUploadedHardLeaderboardScore) {
+                        preferences.lastUploadedHardLeaderboardScore = mine.score
+                    }
+                } else {
+                    if (mine.score > preferences.lastUploadedLeaderboardScore) {
+                        preferences.lastUploadedLeaderboardScore = mine.score
+                    }
                 }
             }
             LeaderboardFetchResult(
@@ -62,14 +74,18 @@ class LeaderboardRepository(
             )
         } catch (e: Exception) {
             LeaderboardFetchResult(
-                entries = parseEntriesJson(preferences.localLeaderboardJson).take(limit),
+                entries = parseEntriesJson(localJson).take(limit),
                 isGlobalCloud = false,
                 errorMessage = "Offline — showing cached scores",
             )
         }
     }
 
-    suspend fun uploadPersonalBest(rawName: String, score: Int): Result<LeaderboardFetchResult> =
+    suspend fun uploadPersonalBest(
+        rawName: String,
+        score: Int,
+        isHardMode: Boolean = false,
+    ): Result<LeaderboardFetchResult> =
         withContext(Dispatchers.IO) {
             val cleanName = sanitizePlayerName(rawName)
             if (!isValidPlayerName(cleanName)) {
@@ -87,23 +103,32 @@ class LeaderboardRepository(
             val now = System.currentTimeMillis()
             preferences.playerName = cleanName
 
-            // Always upsert into local cache by playerId (replaces previous PB)
+            // Always upsert into local cache by playerId (replaces previous entry in that mode)
             upsertLocalEntry(
-                LeaderboardEntry(
+                entry = LeaderboardEntry(
                     playerId = playerId,
                     name = cleanName,
                     score = score,
                     updatedAt = now,
-                )
+                ),
+                isHardMode = isHardMode,
             )
 
+            val node = if (isHardMode) "leaderboard_hard" else "leaderboard"
             if (!isCloudConfigured) {
-                if (score > preferences.lastUploadedLeaderboardScore) {
-                    preferences.lastUploadedLeaderboardScore = score
+                if (isHardMode) {
+                    if (score > preferences.lastUploadedHardLeaderboardScore) {
+                        preferences.lastUploadedHardLeaderboardScore = score
+                    }
+                } else {
+                    if (score > preferences.lastUploadedLeaderboardScore) {
+                        preferences.lastUploadedLeaderboardScore = score
+                    }
                 }
+                val updatedLocal = if (isHardMode) preferences.localHardLeaderboardJson else preferences.localLeaderboardJson
                 return@withContext Result.success(
                     LeaderboardFetchResult(
-                        entries = parseEntriesJson(preferences.localLeaderboardJson),
+                        entries = parseEntriesJson(updatedLocal),
                         isGlobalCloud = false,
                     )
                 )
@@ -116,20 +141,27 @@ class LeaderboardRepository(
                     put("updatedAt", now)
                 }.toString()
 
-                // PUT to /leaderboard/<playerId>.json replaces this player's old PB entry cleanly
-                val endpoint = "$normalizedBaseUrl/leaderboard/$playerId.json"
+                // PUT to /leaderboard[_hard]/<playerId>.json replaces this player's old entry cleanly
+                val endpoint = "$normalizedBaseUrl/$node/$playerId.json"
                 httpPut(endpoint, payload)
-                if (score > preferences.lastUploadedLeaderboardScore) {
-                    preferences.lastUploadedLeaderboardScore = score
+                if (isHardMode) {
+                    if (score > preferences.lastUploadedHardLeaderboardScore) {
+                        preferences.lastUploadedHardLeaderboardScore = score
+                    }
+                } else {
+                    if (score > preferences.lastUploadedLeaderboardScore) {
+                        preferences.lastUploadedLeaderboardScore = score
+                    }
                 }
-                Result.success(fetchTopScores())
+                Result.success(fetchTopScores(isHardMode = isHardMode))
             } catch (e: Exception) {
                 Result.failure(Exception("Upload failed. Check your internet connection.", e))
             }
         }
 
-    private fun upsertLocalEntry(entry: LeaderboardEntry) {
-        val root = runCatching { JSONObject(preferences.localLeaderboardJson) }
+    private fun upsertLocalEntry(entry: LeaderboardEntry, isHardMode: Boolean) {
+        val currentJson = if (isHardMode) preferences.localHardLeaderboardJson else preferences.localLeaderboardJson
+        val root = runCatching { JSONObject(currentJson) }
             .getOrDefault(JSONObject())
         root.put(
             entry.playerId,
@@ -139,7 +171,11 @@ class LeaderboardRepository(
                 put("updatedAt", entry.updatedAt)
             },
         )
-        preferences.localLeaderboardJson = root.toString()
+        if (isHardMode) {
+            preferences.localHardLeaderboardJson = root.toString()
+        } else {
+            preferences.localLeaderboardJson = root.toString()
+        }
     }
 
     private fun httpGet(urlString: String): String {
