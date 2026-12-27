@@ -129,25 +129,40 @@ class FlappyGameEngineTest {
     }
 
     @Test
-    fun randomModifierActivatesAtFifteenPipesAndClearsWithinFiveToTenPipes() {
-        val engine = FlappyGameEngine(random = Random(77))
+    fun randomModifierWarnsFirstThenActivatesAndClearsWithinFiveToTenPipes() {
+        val events = mutableListOf<GameEvent>()
+        val engine = FlappyGameEngine(random = Random(77)) { events += it }
         engine.startGame(withInitialFlap = false)
 
         autopilotToScore(engine, 15)
         assertEquals(15, engine.score)
-        assertNotEquals(GameModifier.NONE, engine.activeModifier)
-        val initialDuration = engine.modifierPipesRemaining
-        assertTrue(
-            "Expected duration in 5..10 but was $initialDuration",
-            initialDuration in 5..10,
-        )
+        // Immediately enters 1.1s warning state before effect activates
+        assertTrue(engine.isWarningActive)
+        assertNotEquals(GameModifier.NONE, engine.pendingModifier)
+        assertEquals(GameModifier.NONE, engine.activeModifier)
+        assertTrue(events.contains(GameEvent.Warning))
 
-        // Still active one pipe before it expires
-        autopilotToScore(engine, 15 + initialDuration - 1)
-        assertNotEquals(GameModifier.NONE, engine.activeModifier)
+        // Tick through the 1.1s warning while keeping bird alive
+        var warningTicks = 0
+        while (engine.isWarningActive && warningTicks < 100) {
+            if (engine.phase == GamePhase.PLAYING) {
+                val targetY = engine.pipes.firstOrNull { !it.scored }?.y ?: 0f
+                if (engine.birdY < targetY - 0.12f && engine.birdVelocityY < 0.6f) {
+                    engine.flap()
+                }
+                engine.update(0.025f)
+            }
+            warningTicks++
+        }
 
-        // Clears exactly after its random 5..10 pipe duration
-        autopilotToScore(engine, 15 + initialDuration)
+        assertFalse(engine.isWarningActive)
+        assertNotEquals(GameModifier.NONE, engine.activeModifier)
+        val scoreAtActivation = engine.score
+        val duration = engine.modifierPipesRemaining
+        assertTrue("Expected duration in 5..10 but was $duration", duration in 5..10)
+
+        // Clears once its random duration finishes
+        autopilotToScore(engine, scoreAtActivation + duration)
         assertEquals(GameModifier.NONE, engine.activeModifier)
         assertEquals(0, engine.modifierPipesRemaining)
     }

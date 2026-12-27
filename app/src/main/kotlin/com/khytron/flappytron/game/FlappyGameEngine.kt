@@ -36,6 +36,7 @@ sealed interface GameEvent {
     data object Hit : GameEvent
     data object Death : GameEvent
     data object Swoosh : GameEvent
+    data object Warning : GameEvent
     data class HighScoreUpdated(val highScore: Int) : GameEvent
 }
 
@@ -104,6 +105,7 @@ class FlappyGameEngine(
         const val COUNTDOWN_TOTAL_SECONDS = 3.0f
         const val BACKGROUND_SCROLL_SPEED = 0.05f
         const val STATUS_BANNER_DURATION = 1.15f
+        const val MODIFIER_WARNING_DURATION = 1.1f
         const val MAX_DELTA_TIME = 0.05f
 
         val PLAYABLE_MODIFIERS: List<GameModifier> = listOf(
@@ -163,8 +165,15 @@ class FlappyGameEngine(
     // Random special game mode state (triggers every 15 pipes, lasts randomly 5..10 pipes)
     var activeModifier: GameModifier = GameModifier.NONE
         private set
+    var pendingModifier: GameModifier = GameModifier.NONE
+        private set
+    var modifierWarningTimer: Float = 0f
+        private set
+    private var pendingModifierDuration: Int = 0
     private var lastModifier: GameModifier = GameModifier.NONE
     private var modifierEndScore: Int = 0
+    val isWarningActive: Boolean
+        get() = pendingModifier != GameModifier.NONE && modifierWarningTimer > 0f
     val modifierPipesRemaining: Int
         get() = if (activeModifier == GameModifier.NONE) 0 else max(0, modifierEndScore - score)
 
@@ -290,6 +299,9 @@ class FlappyGameEngine(
     private fun resetDifficulty() {
         speedMultiplier = 1.0f
         activeModifier = GameModifier.NONE
+        pendingModifier = GameModifier.NONE
+        modifierWarningTimer = 0f
+        pendingModifierDuration = 0
         lastModifier = GameModifier.NONE
         modifierEndScore = 0
         spawnTimer = 0f
@@ -376,6 +388,7 @@ class FlappyGameEngine(
             GamePhase.PLAYING -> {
                 advanceWingAnimation(dt)
                 updateImmunity(dt)
+                updateModifierWarning(dt)
                 updateStatusBanner(dt)
                 updateParallax(dt)
                 updateBirdPhysics(dt)
@@ -421,6 +434,20 @@ class FlappyGameEngine(
             if (statusBannerTimer <= 0f) {
                 statusBannerTimer = 0f
                 statusBannerText = null
+            }
+        }
+    }
+
+    private fun updateModifierWarning(dt: Float) {
+        if (modifierWarningTimer > 0f && pendingModifier != GameModifier.NONE) {
+            modifierWarningTimer -= dt
+            if (modifierWarningTimer <= 0f) {
+                modifierWarningTimer = 0f
+                activeModifier = pendingModifier
+                modifierEndScore = score + pendingModifierDuration
+                pendingModifier = GameModifier.NONE
+                pendingModifierDuration = 0
+                showStatusBanner(activeModifier.bannerText)
             }
         }
     }
@@ -490,7 +517,7 @@ class FlappyGameEngine(
             }
         }
 
-        // 3. Trigger a random playable special mode every 15 pipes lasting randomly 5..10 pipes
+        // 3. Trigger a 1.1s flashing warning before activating a random mode every 15 pipes
         if (newScore % PIPES_PER_MODIFIER == 0) {
             val candidates = PLAYABLE_MODIFIERS.filter { it != lastModifier }
             val chosen = candidates[random.nextInt(candidates.size)]
@@ -498,10 +525,11 @@ class FlappyGameEngine(
                 MODIFIER_MIN_DURATION_PIPES,
                 MODIFIER_MAX_DURATION_PIPES + 1,
             )
-            activeModifier = chosen
+            pendingModifier = chosen
+            pendingModifierDuration = durationPipes
+            modifierWarningTimer = MODIFIER_WARNING_DURATION
             lastModifier = chosen
-            modifierEndScore = newScore + durationPipes
-            showStatusBanner(chosen.bannerText)
+            onEvent(GameEvent.Warning)
             return
         }
 

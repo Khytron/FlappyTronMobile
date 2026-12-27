@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -38,8 +39,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -55,6 +59,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -70,10 +75,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -93,6 +101,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -101,9 +110,13 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.khytron.flappytron.R
+import com.khytron.flappytron.data.LeaderboardEntry
+import com.khytron.flappytron.data.LeaderboardFetchResult
+import com.khytron.flappytron.data.LeaderboardRepository
 import com.khytron.flappytron.game.FlappyGameEngine
 import com.khytron.flappytron.game.GameModifier
 import com.khytron.flappytron.game.GamePhase
+import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -124,10 +137,13 @@ private val ButtonWhiteTop = Color(0xFFFFFFFF)
 private val ButtonWhiteBottom = Color(0xFFF0EFEA)
 private val ButtonBevelTan = Color(0xFFD6BE8F)
 private val ArcadeGold = Color(0xFFFFD447)
+private val ArcadeSilver = Color(0xFFB8C2CC)
+private val ArcadeBronze = Color(0xFFCD8545)
 private val ArcadeAmber = Color(0xFFE59226)
 private val ArcadeCoral = Color(0xFFE0533C)
 private val ArcadeGreen = Color(0xFF1F9D38)
 private val ArcadePurple = Color(0xFF7B4AC7)
+private val SelfHighlightRow = Color(0xFFFFF4C2)
 
 private class PixelSpriteAtlas(
     val background: ImageBitmap,
@@ -176,12 +192,16 @@ private fun rememberPixelSpriteAtlas(): PixelSpriteAtlas {
 fun FlappyTronScreen(
     engine: FlappyGameEngine,
     volumeStateIndex: Int,
+    currentPlayerId: String = "",
+    savedPlayerName: String = "",
+    leaderboardRepository: LeaderboardRepository? = null,
     onCycleVolume: () -> Unit,
     onExitApp: () -> Unit,
     onPhaseChanged: (GamePhase) -> Unit = {},
 ) {
     val sprites = rememberPixelSpriteAtlas()
     val pixelFont = remember { FontFamily(Font(R.font.bit5x3)) }
+    val coroutineScope = rememberCoroutineScope()
 
     var frameTick by remember { mutableLongStateOf(0L) }
     var observedPhase by remember { mutableStateOf(engine.phase) }
@@ -190,14 +210,38 @@ fun FlappyTronScreen(
     var observedCountdown by remember { mutableIntStateOf(engine.countdownDigit) }
     var observedSpeedMultiplier by remember { mutableFloatStateOf(engine.speedMultiplier) }
     var observedModifier by remember { mutableStateOf(engine.activeModifier) }
+    var observedPendingModifier by remember { mutableStateOf(engine.pendingModifier) }
+    var observedWarningActive by remember { mutableStateOf(engine.isWarningActive) }
     var observedBannerText by remember { mutableStateOf(engine.statusBannerText) }
     var quizInputText by remember { mutableStateOf("") }
+
+    // Global Leaderboard & PB Upload modal states
+    var showLeaderboardDialog by remember { mutableStateOf(false) }
+    var showUploadDialog by remember { mutableStateOf(false) }
+    var hasUploadedCurrentPb by remember { mutableStateOf(false) }
+    var leaderboardLoading by remember { mutableStateOf(false) }
+    var leaderboardData by remember { mutableStateOf<LeaderboardFetchResult?>(null) }
+    var uploadPlayerName by remember { mutableStateOf(LeaderboardRepository.sanitizePlayerName(savedPlayerName)) }
+    var uploadSubmitting by remember { mutableStateOf(false) }
+    var uploadError by remember { mutableStateOf<String?>(null) }
+
+    fun refreshLeaderboard() {
+        val repo = leaderboardRepository ?: return
+        leaderboardLoading = true
+        coroutineScope.launch {
+            leaderboardData = repo.fetchTopScores()
+            leaderboardLoading = false
+        }
+    }
 
     fun syncObservedState() {
         if (observedPhase != engine.phase) {
             observedPhase = engine.phase
             if (engine.phase == GamePhase.QUIZ) {
                 quizInputText = ""
+            }
+            if (engine.phase == GamePhase.PLAYING) {
+                hasUploadedCurrentPb = false
             }
             onPhaseChanged(engine.phase)
         }
@@ -208,6 +252,12 @@ fun FlappyTronScreen(
             observedSpeedMultiplier = engine.speedMultiplier
         }
         if (observedModifier != engine.activeModifier) observedModifier = engine.activeModifier
+        if (observedPendingModifier != engine.pendingModifier) {
+            observedPendingModifier = engine.pendingModifier
+        }
+        if (observedWarningActive != engine.isWarningActive) {
+            observedWarningActive = engine.isWarningActive
+        }
         if (observedBannerText != engine.statusBannerText) {
             observedBannerText = engine.statusBannerText
         }
@@ -229,6 +279,7 @@ fun FlappyTronScreen(
     }
 
     val safeTopInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout)
+    val anyModalOpen = showLeaderboardDialog || showUploadDialog
 
     Box(
         modifier = Modifier
@@ -239,10 +290,11 @@ fun FlappyTronScreen(
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(engine) {
+                .pointerInput(engine, anyModalOpen) {
                     awaitPointerEventScope {
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Main)
+                            if (anyModalOpen) continue
                             val anyDown = event.changes.any { it.changedToDown() && !it.isConsumed }
                             if (anyDown) {
                                 when (engine.phase) {
@@ -272,19 +324,26 @@ fun FlappyTronScreen(
             )
         }
 
-        // Start Menu visual overlay (below TopHudOverlay so top-left Exit & Volume always win taps)
+        // Start Menu visual overlay (below TopHudOverlay so top-left buttons always win taps)
         if (observedPhase == GamePhase.MENU) {
             StartMenuOverlay(pixelFont = pixelFont)
         }
 
-        // Quick, non-intrusive center-screen effect/speed pop-up (never blocks touch input!)
+        // Flashing warning triangle 1.1s before any effect activates (never blocks touch!)
+        CenterWarningAlert(
+            visible = observedPhase == GamePhase.PLAYING && observedWarningActive,
+            upcomingModifier = observedPendingModifier,
+            pixelFont = pixelFont,
+        )
+
+        // Quick, non-intrusive center-screen effect/speed pop-up (never blocks touch!)
         CenterEffectPopup(
-            visible = observedPhase == GamePhase.PLAYING && observedBannerText != null,
+            visible = observedPhase == GamePhase.PLAYING && !observedWarningActive && observedBannerText != null,
             bannerText = observedBannerText.orEmpty(),
             pixelFont = pixelFont,
         )
 
-        // Top HUD bar (Exit/Pause + Volume left, Score + Speed + Active Mode center, High Score box right)
+        // Top HUD bar
         TopHudOverlay(
             phase = observedPhase,
             score = observedScore,
@@ -295,6 +354,10 @@ fun FlappyTronScreen(
             sprites = sprites,
             pixelFont = pixelFont,
             onExitClick = onExitApp,
+            onLeaderboardClick = {
+                showLeaderboardDialog = true
+                refreshLeaderboard()
+            },
             onPauseClick = {
                 engine.pauseGame()
                 syncObservedState()
@@ -310,7 +373,7 @@ fun FlappyTronScreen(
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         )
 
-        // Modal overlays
+        // Phase overlays
         when (observedPhase) {
             GamePhase.PAUSED -> {
                 PausedOverlay(
@@ -354,8 +417,17 @@ fun FlappyTronScreen(
                     score = observedScore,
                     highScore = observedHighScore,
                     isNewHighScore = engine.isNewHighScore,
+                    hasUploadedPb = hasUploadedCurrentPb,
                     revealedAnswer = engine.lastRevealedAnswer,
                     pixelFont = pixelFont,
+                    onUploadPbClick = {
+                        uploadError = null
+                        showUploadDialog = true
+                    },
+                    onLeaderboardClick = {
+                        showLeaderboardDialog = true
+                        refreshLeaderboard()
+                    },
                     onMainMenuClick = {
                         engine.returnToMenu()
                         syncObservedState()
@@ -366,6 +438,62 @@ fun FlappyTronScreen(
 
             GamePhase.MENU,
             GamePhase.PLAYING -> Unit
+        }
+
+        // Upload Personal Best modal
+        if (showUploadDialog) {
+            UploadScoreOverlay(
+                score = observedHighScore,
+                playerName = uploadPlayerName,
+                isSubmitting = uploadSubmitting,
+                errorMessage = uploadError,
+                sprites = sprites,
+                pixelFont = pixelFont,
+                onNameChange = { raw ->
+                    uploadPlayerName = LeaderboardRepository.sanitizePlayerName(raw)
+                    uploadError = null
+                },
+                onSubmit = {
+                    val repo = leaderboardRepository
+                    if (repo == null) {
+                        uploadError = "Leaderboard unavailable."
+                    } else if (!LeaderboardRepository.isValidPlayerName(uploadPlayerName)) {
+                        uploadError = "Use 1–15 letters or numbers only."
+                    } else {
+                        uploadSubmitting = true
+                        uploadError = null
+                        coroutineScope.launch {
+                            val result = repo.uploadPersonalBest(uploadPlayerName, observedHighScore)
+                            uploadSubmitting = false
+                            result.onSuccess { fetched ->
+                                hasUploadedCurrentPb = true
+                                leaderboardData = fetched
+                                showUploadDialog = false
+                                showLeaderboardDialog = true
+                            }.onFailure { err ->
+                                uploadError = err.message ?: "Upload failed."
+                            }
+                        }
+                    }
+                },
+                onDismiss = {
+                    if (!uploadSubmitting) {
+                        showUploadDialog = false
+                    }
+                },
+            )
+        }
+
+        // Global Leaderboard modal
+        if (showLeaderboardDialog) {
+            LeaderboardOverlay(
+                fetchResult = leaderboardData,
+                isLoading = leaderboardLoading,
+                currentPlayerId = currentPlayerId,
+                pixelFont = pixelFont,
+                onRefresh = { refreshLeaderboard() },
+                onClose = { showLeaderboardDialog = false },
+            )
         }
     }
 }
@@ -384,10 +512,8 @@ private fun DrawScope.drawFlappyWorld(
     fun worldToScreenX(wx: Float): Float = centerX + wx * ppu
     fun worldToScreenY(wy: Float): Float = centerY - wy * ppu
 
-    // 1. Solid cyan sky fill
     drawRect(color = FlappySkyColor, size = size)
 
-    // 2. Seamless horizontally-tiled parallax background
     val bgWorldHeight = 10.6667f
     val bgWorldWidth = bgWorldHeight * (sprites.background.width.toFloat() / sprites.background.height.toFloat())
     val bgPixelW = (bgWorldWidth * ppu).roundToInt().coerceAtLeast(1)
@@ -406,7 +532,6 @@ private fun DrawScope.drawFlappyWorld(
         bx += bgPixelW
     }
 
-    // 3. Pipes clipped strictly above the ground surface
     val groundTopScreenY = worldToScreenY(FlappyGameEngine.GROUND_TOP_Y)
     val pipePixelW = (FlappyGameEngine.PIPE_WIDTH * ppu).roundToInt().coerceAtLeast(1)
     val pipePixelH = (FlappyGameEngine.PIPE_SPRITE_HEIGHT * ppu).roundToInt().coerceAtLeast(1)
@@ -463,7 +588,6 @@ private fun DrawScope.drawFlappyWorld(
         }
     }
 
-    // 4. Ground strip + sand extension
     val groundWorldH = 2.0f
     val groundWorldW = groundWorldH * (sprites.ground.width.toFloat() / sprites.ground.height.toFloat())
     val groundPixelW = (groundWorldW * ppu).roundToInt().coerceAtLeast(1)
@@ -488,7 +612,6 @@ private fun DrawScope.drawFlappyWorld(
         gx += groundPixelW
     }
 
-    // 5. Night Flight atmospheric twilight + soft spotlight around bird (always clearly playable)
     val birdCenterScreen = Offset(worldToScreenX(engine.birdX), worldToScreenY(engine.birdY))
     if (engine.activeModifier == GameModifier.NIGHT_MODE) {
         val spotlightRadius = (size.minDimension * 0.58f).coerceAtLeast(1f)
@@ -506,7 +629,6 @@ private fun DrawScope.drawFlappyWorld(
         )
     }
 
-    // 6. Bird sprite (supports Tiny Bird scale)
     val birdScale = engine.effectiveBirdScale
     val birdW = (FlappyGameEngine.BIRD_WIDTH * birdScale * ppu).roundToInt().coerceAtLeast(1)
     val birdH = (FlappyGameEngine.BIRD_HEIGHT * birdScale * ppu).roundToInt().coerceAtLeast(1)
@@ -529,12 +651,92 @@ private fun DrawScope.drawFlappyWorld(
 }
 
 @Composable
+private fun CenterWarningAlert(
+    visible: Boolean,
+    upcomingModifier: GameModifier,
+    pixelFont: FontFamily,
+) {
+    val flashTransition = rememberInfiniteTransition(label = "warningFlash")
+    val flashAlpha by flashTransition.animateFloat(
+        initialValue = 1.0f,
+        targetValue = 0.25f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 140),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "warningFlashAlpha",
+    )
+
+    // Non-clickable center warning triangle flashing ~1s before the effect activates
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(bottom = 140.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(tween(100)) + scaleIn(initialScale = 0.7f),
+            exit = fadeOut(tween(120)) + scaleOut(targetScale = 1.15f),
+        ) {
+            Column(
+                modifier = Modifier.alpha(flashAlpha),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Canvas(modifier = Modifier.size(64.dp)) {
+                    val w = size.width
+                    val h = size.height
+                    val triangle = Path().apply {
+                        moveTo(w * 0.5f, h * 0.08f)
+                        lineTo(w * 0.94f, h * 0.88f)
+                        lineTo(w * 0.06f, h * 0.88f)
+                        close()
+                    }
+                    drawPath(path = triangle, color = ArcadeGold)
+                    drawPath(
+                        path = triangle,
+                        color = PanelBorder,
+                        style = Stroke(width = w * 0.08f, join = StrokeJoin.Miter),
+                    )
+                    // Exclamation bar
+                    drawRect(
+                        color = PanelBorder,
+                        topLeft = Offset(w * 0.44f, h * 0.34f),
+                        size = Size(w * 0.12f, h * 0.28f),
+                    )
+                    // Exclamation dot
+                    drawRect(
+                        color = PanelBorder,
+                        topLeft = Offset(w * 0.44f, h * 0.68f),
+                        size = Size(w * 0.12f, h * 0.11f),
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .background(Color(0xBB2F241C), RoundedCornerShape(6.dp))
+                        .border(2.dp, ArcadeGold, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = upcomingModifier.displayName,
+                        fontFamily = pixelFont,
+                        fontSize = 16.sp,
+                        color = ArcadeGold,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun CenterEffectPopup(
     visible: Boolean,
     bannerText: String,
     pixelFont: FontFamily,
 ) {
-    // Non-clickable, semi-transparent quick callout slightly above center so it never disturbs gameplay
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -549,11 +751,7 @@ private fun CenterEffectPopup(
             ),
             exit = fadeOut(tween(240)) + scaleOut(targetScale = 1.08f, animationSpec = tween(240)),
         ) {
-            val accentColor = when {
-                bannerText.contains("NORMAL") -> ArcadeGreen
-                bannerText.contains("SPEED") -> ArcadeGold
-                else -> ArcadeGold
-            }
+            val accentColor = if (bannerText.contains("NORMAL")) ArcadeGreen else ArcadeGold
             Box(
                 modifier = Modifier
                     .alpha(0.88f)
@@ -584,6 +782,7 @@ private fun TopHudOverlay(
     sprites: PixelSpriteAtlas,
     pixelFont: FontFamily,
     onExitClick: () -> Unit,
+    onLeaderboardClick: () -> Unit,
     onPauseClick: () -> Unit,
     onResumeClick: () -> Unit,
     onVolumeClick: () -> Unit,
@@ -604,7 +803,7 @@ private fun TopHudOverlay(
     )
 
     Box(modifier = modifier) {
-        // Left column: Exit (in Menu) or Pause/Resume (in Game) on top of Volume button
+        // Left column: Exit (in Menu) / Pause-Resume (in Game) -> Volume -> Trophy Leaderboard (in Menu)
         Column(
             modifier = Modifier.align(Alignment.TopStart),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -648,6 +847,13 @@ private fun TopHudOverlay(
                 height = 44.dp,
                 onClick = onVolumeClick,
             )
+
+            if (phase == GamePhase.MENU) {
+                PixelTrophyIconButton(
+                    size = 44.dp,
+                    onClick = onLeaderboardClick,
+                )
+            }
         }
 
         // Center: Retro framed score badge + speed pill + active game mode pill (no counter)
@@ -909,7 +1115,6 @@ private fun QuizOverlay(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Clean retro monospace font for crisp, effortless question readability
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1051,8 +1256,11 @@ private fun GameOverOverlay(
     score: Int,
     highScore: Int,
     isNewHighScore: Boolean,
+    hasUploadedPb: Boolean,
     revealedAnswer: String,
     pixelFont: FontFamily,
+    onUploadPbClick: () -> Unit,
+    onLeaderboardClick: () -> Unit,
     onMainMenuClick: () -> Unit,
     onExitClick: () -> Unit,
 ) {
@@ -1066,9 +1274,10 @@ private fun GameOverOverlay(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             PixelShadowText(
                 text = "GAME OVER",
@@ -1153,26 +1362,539 @@ private fun GameOverOverlay(
                         )
                     }
                 }
+
+                // Upload PB button whenever the player beats their personal best
+                if (isNewHighScore && highScore > 0) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    RetroAccentButton(
+                        label = if (hasUploadedPb) "PB UPLOADED!" else "UPLOAD PB",
+                        pixelFont = pixelFont,
+                        backgroundColor = if (hasUploadedPb) ArcadeGreen else ArcadeAmber,
+                        onClick = if (hasUploadedPb) onLeaderboardClick else onUploadPbClick,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
-
-            // Main Menu + Matching Exit icon button
+            // Main Menu + Leaderboard Trophy + Matching Exit icon
             Row(
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 RetroTextButton(
                     label = "MENU",
                     pixelFont = pixelFont,
-                    width = 156.dp,
-                    height = 72.dp,
+                    width = 148.dp,
+                    height = 68.dp,
                     onClick = onMainMenuClick,
                 )
+                PixelTrophyIconButton(
+                    size = 68.dp,
+                    onClick = onLeaderboardClick,
+                )
                 PixelExitIconButton(
-                    size = 72.dp,
+                    size = 68.dp,
                     onClick = onExitClick,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UploadScoreOverlay(
+    score: Int,
+    playerName: String,
+    isSubmitting: Boolean,
+    errorMessage: String?,
+    sprites: PixelSpriteAtlas,
+    pixelFont: FontFamily,
+    onNameChange: (String) -> Unit,
+    onSubmit: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+        keyboardController?.show()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0x99162E32))
+            .imePadding()
+            .navigationBarsPadding(),
+        contentAlignment = Alignment.Center,
+    ) {
+        RetroPixelPanel(
+            modifier = Modifier
+                .padding(horizontal = 22.dp)
+                .widthIn(max = 380.dp)
+                .fillMaxWidth(),
+        ) {
+            Box(
+                modifier = Modifier
+                    .background(ArcadeAmber, RoundedCornerShape(4.dp))
+                    .border(2.dp, PanelBorder, RoundedCornerShape(4.dp))
+                    .padding(horizontal = 14.dp, vertical = 5.dp),
+            ) {
+                Text(
+                    text = "NEW PERSONAL BEST!",
+                    fontFamily = pixelFont,
+                    fontSize = 22.sp,
+                    color = Color.White,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = "SCORE: $score",
+                fontFamily = pixelFont,
+                fontSize = 28.sp,
+                color = FlappyDarkText,
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Text(
+                text = "Letters & numbers only (max 15). Replaces your old PB.",
+                fontFamily = FontFamily.Monospace,
+                fontSize = 12.sp,
+                color = FlappyDarkText,
+                textAlign = TextAlign.Center,
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Image(
+                    bitmap = sprites.answerBox,
+                    contentDescription = null,
+                    contentScale = ContentScale.FillBounds,
+                    filterQuality = FilterQuality.None,
+                    modifier = Modifier.fillMaxSize(),
+                )
+
+                BasicTextField(
+                    value = playerName,
+                    onValueChange = onNameChange,
+                    singleLine = true,
+                    enabled = !isSubmitting,
+                    cursorBrush = SolidColor(FlappyDarkText),
+                    textStyle = TextStyle(
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        color = FlappyDarkText,
+                    ),
+                    keyboardOptions = KeyboardOptions(
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            keyboardController?.hide()
+                            onSubmit()
+                        },
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .focusRequester(focusRequester),
+                    decorationBox = { innerTextField ->
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (playerName.isEmpty()) {
+                                Text(
+                                    text = "Enter player name...",
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 16.sp,
+                                    fontStyle = FontStyle.Italic,
+                                    color = FlappyPlaceholderText,
+                                    maxLines = 1,
+                                )
+                            }
+                            innerTextField()
+                        }
+                    },
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = errorMessage.orEmpty(),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                    color = ArcadeCoral,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "${playerName.length}/${LeaderboardRepository.MAX_NAME_LENGTH}",
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    color = FlappyDarkText,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                RetroAccentButton(
+                    label = "CANCEL",
+                    pixelFont = pixelFont,
+                    backgroundColor = PanelBevelBottom,
+                    textColor = FlappyDarkText,
+                    onClick = {
+                        keyboardController?.hide()
+                        onDismiss()
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                RetroAccentButton(
+                    label = if (isSubmitting) "SAVING..." else "UPLOAD",
+                    pixelFont = pixelFont,
+                    backgroundColor = ArcadeGreen,
+                    onClick = {
+                        if (!isSubmitting) {
+                            keyboardController?.hide()
+                            onSubmit()
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LeaderboardOverlay(
+    fetchResult: LeaderboardFetchResult?,
+    isLoading: Boolean,
+    currentPlayerId: String,
+    pixelFont: FontFamily,
+    onRefresh: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0x99162E32))
+            .navigationBarsPadding(),
+        contentAlignment = Alignment.Center,
+    ) {
+        RetroPixelPanel(
+            modifier = Modifier
+                .padding(horizontal = 20.dp, vertical = 28.dp)
+                .widthIn(max = 400.dp)
+                .fillMaxWidth(),
+        ) {
+            Box(
+                modifier = Modifier
+                    .background(ArcadeAmber, RoundedCornerShape(4.dp))
+                    .border(2.dp, PanelBorder, RoundedCornerShape(4.dp))
+                    .padding(horizontal = 16.dp, vertical = 5.dp),
+            ) {
+                Text(
+                    text = "GLOBAL LEADERBOARD",
+                    fontFamily = pixelFont,
+                    fontSize = 22.sp,
+                    color = Color.White,
+                )
+            }
+
+            val subtitle = when {
+                isLoading -> "Loading scores..."
+                fetchResult == null -> ""
+                fetchResult.errorMessage != null -> fetchResult.errorMessage
+                !fetchResult.isGlobalCloud -> "Local preview (connect Firebase URL for global sync)"
+                else -> "Top players worldwide"
+            }
+            if (subtitle.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = subtitle,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    color = FlappyDarkText,
+                    textAlign = TextAlign.Center,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            val entries = fetchResult?.entries.orEmpty()
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 160.dp, max = 320.dp)
+                    .background(PanelInset, RoundedCornerShape(6.dp))
+                    .border(2.dp, PanelBevelBottom, RoundedCornerShape(6.dp))
+                    .padding(8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                when {
+                    isLoading && entries.isEmpty() -> {
+                        Text(
+                            text = "LOADING...",
+                            fontFamily = pixelFont,
+                            fontSize = 22.sp,
+                            color = FlappyDarkText,
+                        )
+                    }
+
+                    entries.isEmpty() -> {
+                        Text(
+                            text = "No scores uploaded yet.\nSet a Personal Best to claim #1!",
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
+                            color = FlappyDarkText,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            itemsIndexed(entries, key = { _, item -> item.playerId }) { index, entry ->
+                                LeaderboardRow(
+                                    rank = index + 1,
+                                    entry = entry,
+                                    isCurrentPlayer = entry.playerId == currentPlayerId,
+                                    pixelFont = pixelFont,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                RetroAccentButton(
+                    label = "REFRESH",
+                    pixelFont = pixelFont,
+                    backgroundColor = ArcadeAmber,
+                    onClick = onRefresh,
+                    modifier = Modifier.weight(1f),
+                )
+                RetroAccentButton(
+                    label = "CLOSE",
+                    pixelFont = pixelFont,
+                    backgroundColor = ArcadeGreen,
+                    onClick = onClose,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LeaderboardRow(
+    rank: Int,
+    entry: LeaderboardEntry,
+    isCurrentPlayer: Boolean,
+    pixelFont: FontFamily,
+) {
+    val rankColor = when (rank) {
+        1 -> ArcadeGold
+        2 -> ArcadeSilver
+        3 -> ArcadeBronze
+        else -> PanelBevelBottom
+    }
+    val rowBg = if (isCurrentPlayer) SelfHighlightRow else PanelParchment
+    val rowBorder = if (isCurrentPlayer) ArcadeAmber else PanelBevelBottom
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(rowBg, RoundedCornerShape(4.dp))
+            .border(1.5.dp, rowBorder, RoundedCornerShape(4.dp))
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(34.dp)
+                .background(rankColor, RoundedCornerShape(4.dp))
+                .border(1.dp, PanelBorder, RoundedCornerShape(4.dp))
+                .padding(vertical = 2.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "#$rank",
+                fontFamily = pixelFont,
+                fontSize = 14.sp,
+                color = FlappyDarkText,
+            )
+        }
+
+        Spacer(modifier = Modifier.width(10.dp))
+
+        Text(
+            text = entry.name,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            fontSize = 15.sp,
+            color = FlappyDarkText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        Text(
+            text = entry.score.toString(),
+            fontFamily = pixelFont,
+            fontSize = 22.sp,
+            color = ArcadeGreen,
+        )
+    }
+}
+
+@Composable
+private fun RetroAccentButton(
+    label: String,
+    pixelFont: FontFamily,
+    backgroundColor: Color,
+    textColor: Color = Color.White,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val buttonScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.94f else 1.0f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 800f),
+        label = "accentBtnPress",
+    )
+    val shape = RoundedCornerShape(8.dp)
+
+    Box(
+        modifier = modifier
+            .height(46.dp)
+            .scale(buttonScale)
+            .offset(y = if (isPressed) 2.dp else 0.dp)
+            .clip(shape)
+            .background(backgroundColor, shape)
+            .border(2.5.dp, PanelBorder, shape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            fontFamily = pixelFont,
+            fontSize = 20.sp,
+            color = textColor,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun PixelTrophyIconButton(
+    size: Dp,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val buttonScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.92f else 1.0f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 800f),
+        label = "trophyBtnPress",
+    )
+    val corner = if (size >= 60.dp) 10.dp else 8.dp
+    val borderWidth = if (size >= 60.dp) 3.dp else 2.5.dp
+    val bevelHeight = if (size >= 60.dp) 5.dp else 4.dp
+    val iconPad = if (size >= 60.dp) 16.dp else 9.dp
+    val shape = RoundedCornerShape(corner)
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .scale(buttonScale)
+            .offset(y = if (isPressed) 2.dp else 0.dp)
+            .semantics { contentDescription = "Global Leaderboard" }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(shape)
+                .background(ButtonWhiteBottom, shape)
+                .border(borderWidth, PanelBorder, shape),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(size * 0.48f)
+                    .background(ButtonWhiteTop),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(bevelHeight)
+                    .align(Alignment.BottomCenter)
+                    .background(ButtonBevelTan),
+            )
+
+            // Crisp pixel-art golden trophy icon
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(iconPad),
+            ) {
+                val u = this.size.minDimension / 10f
+                val cup = ArcadeAmber
+                val shine = ArcadeGold
+                // Cup body
+                drawRect(cup, topLeft = Offset(2.2f * u, 1.0f * u), size = Size(5.6f * u, 4.2f * u))
+                drawRect(shine, topLeft = Offset(3.0f * u, 1.6f * u), size = Size(1.4f * u, 2.6f * u))
+                // Handles
+                drawRect(cup, topLeft = Offset(0.8f * u, 1.8f * u), size = Size(1.4f * u, 2.4f * u))
+                drawRect(cup, topLeft = Offset(7.8f * u, 1.8f * u), size = Size(1.4f * u, 2.4f * u))
+                // Taper + Stem
+                drawRect(cup, topLeft = Offset(3.4f * u, 5.2f * u), size = Size(3.2f * u, 1.2f * u))
+                drawRect(cup, topLeft = Offset(4.3f * u, 6.4f * u), size = Size(1.4f * u, 1.4f * u))
+                // Pedestal base
+                drawRect(PanelBorder, topLeft = Offset(2.4f * u, 7.8f * u), size = Size(5.2f * u, 1.4f * u))
             }
         }
     }
@@ -1194,7 +1916,7 @@ private fun PixelExitIconButton(
     val corner = if (size >= 60.dp) 10.dp else 8.dp
     val borderWidth = if (size >= 60.dp) 3.dp else 2.5.dp
     val bevelHeight = if (size >= 60.dp) 5.dp else 4.dp
-    val iconPad = if (size >= 60.dp) 17.dp else 10.dp
+    val iconPad = if (size >= 60.dp) 16.dp else 10.dp
     val shape = RoundedCornerShape(corner)
 
     Box(
@@ -1231,7 +1953,6 @@ private fun PixelExitIconButton(
                     .background(ButtonBevelTan),
             )
 
-            // Crisp pixel-art exit door + arrow icon
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()

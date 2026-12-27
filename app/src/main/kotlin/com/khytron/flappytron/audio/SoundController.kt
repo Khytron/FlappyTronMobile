@@ -22,6 +22,7 @@ class SoundController(
     private val hitId: Int
     private val deathId: Int
     private val swooshId: Int
+    private val warningId: Int
 
     private var bgmPlayer: MediaPlayer? = null
     private var isAppInForeground = true
@@ -49,6 +50,7 @@ class SoundController(
         hitId = soundPool.load(appContext, R.raw.sfx_hit, 1)
         deathId = soundPool.load(appContext, R.raw.sfx_death, 1)
         swooshId = soundPool.load(appContext, R.raw.sfx_swooshing, 1)
+        warningId = soundPool.load(appContext, R.raw.sfx_warning, 1)
 
         initBackgroundMusic()
     }
@@ -96,6 +98,7 @@ class SoundController(
     fun playHit() = playSfx(hitId)
     fun playDeath() = playSfx(deathId)
     fun playSwoosh() = playSfx(swooshId)
+    fun playWarning() = playSfx(warningId)
 
     private fun playSfx(soundId: Int) {
         if (released || volumeLevel <= 0f || soundId == 0) return

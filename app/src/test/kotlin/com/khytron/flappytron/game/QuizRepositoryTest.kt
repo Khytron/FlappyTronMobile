@@ -10,8 +10,8 @@ import kotlin.random.Random
 class QuizRepositoryTest {
 
     @Test
-    fun hasAllFiftyOriginalQuestions() {
-        assertEquals(50, QuizRepository.questions.size)
+    fun hasOneHundredScienceQuestions() {
+        assertEquals(100, QuizRepository.questions.size)
         assertTrue(QuizRepository.questions.all { it.prompt.isNotBlank() && it.acceptedAnswers.isNotEmpty() })
     }
 
@@ -26,7 +26,7 @@ class QuizRepositoryTest {
 
     @Test
     fun acceptsOriginalDeveloperNamesAndCheatCode() {
-        val devQuestion = QuizRepository.questions.last()
+        val devQuestion = QuizRepository.questions.first { it.prompt.contains("developers of this game") }
         assertTrue(QuizRepository.isAnswerCorrect("Khytron", devQuestion))
         assertTrue(QuizRepository.isAnswerCorrect("ikhmal", devQuestion))
         assertTrue(QuizRepository.isAnswerCorrect("Kas", devQuestion))

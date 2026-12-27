@@ -20,6 +20,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.khytron.flappytron.audio.SoundController
 import com.khytron.flappytron.data.GamePreferences
+import com.khytron.flappytron.data.LeaderboardRepository
 import com.khytron.flappytron.game.FlappyGameEngine
 import com.khytron.flappytron.game.GameEvent
 import com.khytron.flappytron.game.GamePhase
@@ -30,6 +31,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var preferences: GamePreferences
     private lateinit var soundController: SoundController
     private lateinit var gameEngine: FlappyGameEngine
+    private lateinit var leaderboardRepository: LeaderboardRepository
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -42,6 +44,10 @@ class MainActivity : ComponentActivity() {
         soundController = SoundController(
             context = applicationContext,
             initialVolumeStateIndex = preferences.volumeStateIndex,
+        )
+        leaderboardRepository = LeaderboardRepository(
+            preferences = preferences,
+            firebaseDatabaseUrl = getString(R.string.firebase_leaderboard_url),
         )
         gameEngine = FlappyGameEngine(
             initialHighScore = preferences.highScore,
@@ -81,6 +87,9 @@ class MainActivity : ComponentActivity() {
             FlappyTronScreen(
                 engine = gameEngine,
                 volumeStateIndex = volumeStateIndex,
+                currentPlayerId = preferences.playerId,
+                savedPlayerName = preferences.playerName,
+                leaderboardRepository = leaderboardRepository,
                 onCycleVolume = {
                     val next = soundController.cycleVolumeState()
                     preferences.volumeStateIndex = next
@@ -108,6 +117,7 @@ class MainActivity : ComponentActivity() {
             GameEvent.Hit -> soundController.playHit()
             GameEvent.Death -> soundController.playDeath()
             GameEvent.Swoosh -> soundController.playSwoosh()
+            GameEvent.Warning -> soundController.playWarning()
             is GameEvent.HighScoreUpdated -> preferences.highScore = event.highScore
         }
     }

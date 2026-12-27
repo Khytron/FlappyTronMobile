@@ -2,6 +2,7 @@ package com.khytron.flappytron.data
 
 import android.content.Context
 import androidx.core.content.edit
+import java.util.UUID
 
 class GamePreferences(context: Context) {
 
@@ -19,10 +20,35 @@ class GamePreferences(context: Context) {
             prefs.edit { putInt(KEY_VOLUME_STATE, value.coerceIn(0, 3)) }
         }
 
+    /** Stable unique ID per install so re-uploading a PB replaces the player's previous entry. */
+    val playerId: String
+        get() {
+            val existing = prefs.getString(KEY_PLAYER_ID, null)
+            if (!existing.isNullOrBlank()) return existing
+            val generated = UUID.randomUUID().toString().replace("-", "")
+            prefs.edit { putString(KEY_PLAYER_ID, generated) }
+            return generated
+        }
+
+    var playerName: String
+        get() = prefs.getString(KEY_PLAYER_NAME, "") ?: ""
+        set(value) {
+            prefs.edit { putString(KEY_PLAYER_NAME, value) }
+        }
+
+    var localLeaderboardJson: String
+        get() = prefs.getString(KEY_LOCAL_LEADERBOARD, "{}") ?: "{}"
+        set(value) {
+            prefs.edit { putString(KEY_LOCAL_LEADERBOARD, value) }
+        }
+
     companion object {
         private const val PREFS_NAME = "flappytron_prefs"
         private const val KEY_HIGH_SCORE = "high_score"
         private const val KEY_VOLUME_STATE = "volume_state"
-        const val DEFAULT_VOLUME_STATE = 3 // High (1.0f), matching volumeScript.cs
+        private const val KEY_PLAYER_ID = "player_id"
+        private const val KEY_PLAYER_NAME = "player_name"
+        private const val KEY_LOCAL_LEADERBOARD = "local_leaderboard_json"
+        const val DEFAULT_VOLUME_STATE = 3 // High (1.0f)
     }
 }
