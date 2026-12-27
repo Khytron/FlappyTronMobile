@@ -10,9 +10,9 @@ import kotlin.random.Random
 
 class FlappyGameEngineTest {
 
-    private fun autopilotToScore(engine: FlappyGameEngine, targetScore: Int, maxSteps: Int = 15000) {
+    private fun autopilotToPipes(engine: FlappyGameEngine, targetPipes: Int, maxSteps: Int = 18000) {
         var steps = 0
-        while (engine.score < targetScore && steps < maxSteps) {
+        while (engine.pipesCleared < targetPipes && steps < maxSteps) {
             if (engine.phase == GamePhase.PLAYING) {
                 val targetY = engine.pipes.firstOrNull { !it.scored }?.y ?: 0f
                 if (engine.birdY < targetY - 0.12f && engine.birdVelocityY < 0.6f) {
@@ -20,7 +20,6 @@ class FlappyGameEngineTest {
                 }
                 engine.update(0.025f)
             } else if (engine.phase == GamePhase.QUIZ) {
-                // Should rarely happen with autopilot, but revive if needed
                 engine.submitQuizAnswer("yaya")
             } else if (engine.phase == GamePhase.COUNTDOWN) {
                 engine.update(0.05f)
@@ -117,15 +116,31 @@ class FlappyGameEngineTest {
         engine.startGame(withInitialFlap = false)
         assertEquals(1.0f, engine.speedMultiplier, 0.001f)
 
-        autopilotToScore(engine, 10)
-        assertEquals(10, engine.score)
+        autopilotToPipes(engine, 10)
+        assertEquals(10, engine.pipesCleared)
         assertEquals(1.15f, engine.speedMultiplier, 0.001f)
         assertEquals(GameModifier.NONE, engine.activeModifier)
 
-        // Reach 50 pipes -> speed must be capped cleanly at 1.6x
-        autopilotToScore(engine, 50)
-        assertEquals(50, engine.score)
+        // Reach 50 pipes -> speed must be capped cleanly at 1.6x and biome 1 reached!
+        autopilotToPipes(engine, 50)
+        assertEquals(50, engine.pipesCleared)
         assertEquals(1.6f, engine.speedMultiplier, 0.001f)
+        assertEquals(1.0f, engine.targetBiomePosition, 0.001f)
+    }
+
+    @Test
+    fun biomeTransitionBuildsSmoothlyFromPipeFortyToFifty() {
+        val engine = FlappyGameEngine(random = Random(123))
+        engine.startGame(withInitialFlap = false)
+
+        autopilotToPipes(engine, 39)
+        assertEquals(0.0f, engine.targetBiomePosition, 0.001f)
+
+        autopilotToPipes(engine, 45)
+        assertEquals(0.5f, engine.targetBiomePosition, 0.001f)
+
+        autopilotToPipes(engine, 50)
+        assertEquals(1.0f, engine.targetBiomePosition, 0.001f)
     }
 
     @Test
@@ -158,15 +173,13 @@ class FlappyGameEngineTest {
         val engine = FlappyGameEngine(random = Random(77)) { events += it }
         engine.startGame(withInitialFlap = false)
 
-        autopilotToScore(engine, 15)
-        assertEquals(15, engine.score)
-        // Immediately enters 1.1s warning state before effect activates
+        autopilotToPipes(engine, 15)
+        assertEquals(15, engine.pipesCleared)
         assertTrue(engine.isWarningActive)
         assertNotEquals(GameModifier.NONE, engine.pendingModifier)
         assertEquals(GameModifier.NONE, engine.activeModifier)
         assertTrue(events.contains(GameEvent.Warning))
 
-        // Tick through the 1.1s warning while keeping bird alive
         var warningTicks = 0
         while (engine.isWarningActive && warningTicks < 100) {
             if (engine.phase == GamePhase.PLAYING) {
@@ -181,12 +194,11 @@ class FlappyGameEngineTest {
 
         assertFalse(engine.isWarningActive)
         assertNotEquals(GameModifier.NONE, engine.activeModifier)
-        val scoreAtActivation = engine.score
+        val pipesAtActivation = engine.pipesCleared
         val duration = engine.modifierPipesRemaining
         assertTrue("Expected duration in 5..10 but was $duration", duration in 5..10)
 
-        // Clears once its random duration finishes
-        autopilotToScore(engine, scoreAtActivation + duration)
+        autopilotToPipes(engine, pipesAtActivation + duration)
         assertEquals(GameModifier.NONE, engine.activeModifier)
         assertEquals(0, engine.modifierPipesRemaining)
     }

@@ -30,6 +30,8 @@ enum class GameModifier(
     NIGHT_MODE("NIGHT FLIGHT", "NIGHT FLIGHT!"),
     WIND_GUST("WIND GUST", "WIND GUST!"),
     GHOST_PIPES("GHOST PIPES", "GHOST PIPES!"),
+    BOUNCY_FLOOR("BOUNCY FLOOR", "BOUNCY FLOOR!"),
+    DOUBLE_POINTS("2X SCORE", "DOUBLE SCORE!"),
 }
 
 sealed interface GameEvent {
@@ -99,6 +101,9 @@ class FlappyGameEngine(
         const val PIPES_PER_MODIFIER = 15
         const val MODIFIER_MIN_DURATION_PIPES = 5
         const val MODIFIER_MAX_DURATION_PIPES = 10
+        const val PIPES_PER_BIOME = 50
+        const val BIOME_TRANSITION_START_OFFSET = 40
+        const val BIOME_COUNT = 5
         const val MAX_HINTS_PER_RUN = 3
 
         // Timings
@@ -120,6 +125,8 @@ class FlappyGameEngine(
             GameModifier.NIGHT_MODE,
             GameModifier.WIND_GUST,
             GameModifier.GHOST_PIPES,
+            GameModifier.BOUNCY_FLOOR,
+            GameModifier.DOUBLE_POINTS,
         )
     }
 
@@ -145,10 +152,34 @@ class FlappyGameEngine(
     // Scoring & progression
     var score: Int = 0
         private set
+    var pipesCleared: Int = 0
+        private set
     var highScore: Int = initialHighScore
         private set
     var isNewHighScore: Boolean = false
         private set
+
+    // Smooth visual biome progression (transitions gradually across pipes 40..50, 90..100, etc.)
+    var visualBiomePosition: Float = 0f
+        private set
+    val targetBiomePosition: Float
+        get() {
+            val completedBiomes = pipesCleared / PIPES_PER_BIOME
+            val posInCycle = pipesCleared % PIPES_PER_BIOME
+            val fraction = if (posInCycle >= BIOME_TRANSITION_START_OFFSET) {
+                (posInCycle - BIOME_TRANSITION_START_OFFSET).toFloat() /
+                    (PIPES_PER_BIOME - BIOME_TRANSITION_START_OFFSET).toFloat()
+            } else {
+                0f
+            }
+            return completedBiomes.toFloat() + fraction
+        }
+    val currentBiomeIndex: Int
+        get() = kotlin.math.floor(visualBiomePosition).toInt().mod(BIOME_COUNT)
+    val nextBiomeIndex: Int
+        get() = (currentBiomeIndex + 1) % BIOME_COUNT
+    val biomeBlendFraction: Float
+        get() = (visualBiomePosition - kotlin.math.floor(visualBiomePosition)).coerceIn(0f, 1f)
 
     // Speed progression (capped at 1.6x; Turbo Rush adds a brief burst)
     var speedMultiplier: Float = 1.0f
@@ -177,7 +208,7 @@ class FlappyGameEngine(
     val isWarningActive: Boolean
         get() = pendingModifier != GameModifier.NONE && modifierWarningTimer > 0f
     val modifierPipesRemaining: Int
-        get() = if (activeModifier == GameModifier.NONE) 0 else max(0, modifierEndScore - score)
+        get() = if (activeModifier == GameModifier.NONE) 0 else max(0, modifierEndScore - pipesCleared)
 
     // Continuous elapsed clock for wind gusts & ghost pipe shimmer
     var modeClockSeconds: Float = 0f
@@ -305,6 +336,8 @@ class FlappyGameEngine(
         birdY = 0f
         birdVelocityY = 0f
         score = 0
+        pipesCleared = 0
+        visualBiomePosition = 0f
         isNewHighScore = false
         hintsRemaining = MAX_HINTS_PER_RUN
         isCurrentQuestionHintUnlocked = false
@@ -342,6 +375,8 @@ class FlappyGameEngine(
     fun startGame(withInitialFlap: Boolean = true) {
         onEvent(GameEvent.Swoosh)
         score = 0
+        pipesCleared = 0
+        visualBiomePosition = 0f
         isNewHighScore = false
         hintsRemaining = MAX_HINTS_PER_RUN
         isCurrentQuestionHintUnlocked = false
@@ -427,6 +462,7 @@ class FlappyGameEngine(
 
             GamePhase.PLAYING -> {
                 modeClockSeconds += dt
+                updateBiomeTransition(dt)
                 advanceWingAnimation(dt)
                 updateImmunity(dt)
                 updateModifierWarning(dt)
@@ -479,13 +515,22 @@ class FlappyGameEngine(
         }
     }
 
+    private fun updateBiomeTransition(dt: Float) {
+        val target = targetBiomePosition
+        if (abs(target - visualBiomePosition) > 0.0005f) {
+            visualBiomePosition += (target - visualBiomePosition) * (dt * 3.5f).coerceAtMost(1f)
+        } else {
+            visualBiomePosition = target
+        }
+    }
+
     private fun updateModifierWarning(dt: Float) {
         if (modifierWarningTimer > 0f && pendingModifier != GameModifier.NONE) {
             modifierWarningTimer -= dt
             if (modifierWarningTimer <= 0f) {
                 modifierWarningTimer = 0f
                 activeModifier = pendingModifier
-                modifierEndScore = score + pendingModifierDuration
+                modifierEndScore = pipesCleared + pendingModifierDuration
                 pendingModifier = GameModifier.NONE
                 pendingModifierDuration = 0
                 showStatusBanner(activeModifier.bannerText)
@@ -533,9 +578,10 @@ class FlappyGameEngine(
 
             if (!pipe.scored && pipe.x <= birdX) {
                 pipe.scored = true
-                score++
+                pipesCleared++
+                score += if (activeModifier == GameModifier.DOUBLE_POINTS) 2 else 1
                 onEvent(GameEvent.Score)
-                onScoreMilestone(score)
+                onPipeClearedMilestone(pipesCleared)
             }
 
             if (pipe.x < despawnLeftX) {
@@ -544,27 +590,27 @@ class FlappyGameEngine(
         }
     }
 
-    private fun onScoreMilestone(newScore: Int) {
+    private fun onPipeClearedMilestone(totalPipes: Int) {
         var speedIncreased = false
 
         // 1. Speed buff every 10 pipes, capped at 1.6x
-        if (newScore % PIPES_PER_SPEED_BUFF == 0 && speedMultiplier < MAX_SPEED_MULTIPLIER) {
+        if (totalPipes % PIPES_PER_SPEED_BUFF == 0 && speedMultiplier < MAX_SPEED_MULTIPLIER) {
             speedMultiplier = min(MAX_SPEED_MULTIPLIER, speedMultiplier + SPEED_MULTIPLIER_STEP)
             speedIncreased = true
         }
 
         // 2. Clear active modifier once its random 5..10 pipe duration finishes
-        if (activeModifier != GameModifier.NONE && newScore >= modifierEndScore) {
+        if (activeModifier != GameModifier.NONE && totalPipes >= modifierEndScore) {
             activeModifier = GameModifier.NONE
             modifierEndScore = 0
-            if (newScore % PIPES_PER_MODIFIER != 0) {
+            if (totalPipes % PIPES_PER_MODIFIER != 0) {
                 showStatusBanner(if (speedIncreased) "SPEED UP!" else "NORMAL MODE!")
                 return
             }
         }
 
         // 3. Trigger a 1.1s flashing warning before activating a random mode every 15 pipes
-        if (newScore % PIPES_PER_MODIFIER == 0) {
+        if (totalPipes % PIPES_PER_MODIFIER == 0) {
             val candidates = PLAYABLE_MODIFIERS.filter { it != lastModifier }
             val chosen = candidates[random.nextInt(candidates.size)]
             val durationPipes = random.nextInt(
@@ -657,8 +703,14 @@ class FlappyGameEngine(
 
         if (birdY - radius <= GROUND_TOP_Y) {
             birdY = GROUND_TOP_Y + radius
-            triggerCollision()
-            return
+            if (activeModifier == GameModifier.BOUNCY_FLOOR) {
+                // Trampoline bounce instead of dying!
+                birdVelocityY = BASE_FLAP_VELOCITY * 1.28f
+                onEvent(GameEvent.Flap)
+            } else {
+                triggerCollision()
+                return
+            }
         }
 
         val halfPipeW = PIPE_WIDTH / 2f
