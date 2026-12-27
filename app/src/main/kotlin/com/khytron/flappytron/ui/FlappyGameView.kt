@@ -16,6 +16,8 @@ import com.khytron.flappytron.R
 import com.khytron.flappytron.game.FlappyGameEngine
 import com.khytron.flappytron.game.GameModifier
 import com.khytron.flappytron.game.GamePhase
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReferenceArray
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -24,9 +26,10 @@ import kotlin.math.sin
 /**
  * Hardware-accelerated native Android View game renderer driven directly by Choreographer.
  *
- * Eliminates Jetpack Compose per-frame snapshot/recomposition overhead and allocates ZERO
- * objects inside onDraw() so gameplay stays locked at silky-smooth 60/120 FPS even on
- * mid-range devices and Debug builds.
+ * - Supports all 26 bespoke pixel-art biomes (pipes 0 to 1000+) with background preloading
+ *   so app launch is instant and biome transitions have zero frame hitches.
+ * - Zero per-frame heap allocations inside onDraw().
+ * - Full 0-alpha invisibility beat for Ghost Pipes and visual cues for Bullet Time / Wind / 2X.
  */
 @SuppressLint("ViewConstructor")
 class FlappyGameView(
@@ -37,16 +40,81 @@ class FlappyGameView(
 
     var inputBlockedByModal: Boolean = false
 
-    private class BiomeBitmaps(
+    private data class BiomeSpec(
         val skyColor: Int,
         val sandColor: Int,
+        val bgRes: Int,
+        val pipeRes: Int,
+        val groundRes: Int,
+        val particleStyle: Int, // 0=none, 1=falling, 2=rising, 3=drifting, 4=sparkle
+        val particleColors: IntArray,
+    )
+
+    private class BiomeBitmaps(
+        val spec: BiomeSpec,
         val bg: Bitmap,
         val pipe: Bitmap,
         val pipeTop: Bitmap,
         val ground: Bitmap,
     )
 
-    private val biomes: Array<BiomeBitmaps>
+    private val biomeSpecs: Array<BiomeSpec> = arrayOf(
+        // 0 (0): Sunny Meadow
+        BiomeSpec(0xFF4EC0CA.toInt(), 0xFFDED895.toInt(), R.drawable.bg_sky, R.drawable.pipe, R.drawable.ground_tile, 0, intArrayOf()),
+        // 1 (40): Amber Autumn
+        BiomeSpec(0xFFD66843.toInt(), 0xFFB57B4C.toInt(), R.drawable.bg_biome_1, R.drawable.pipe_biome_1, R.drawable.ground_biome_1, 1, intArrayOf(0xFFD24C, 0xFF6B2B, 0xD9381E)),
+        // 2 (80): Abyssal Magma / Underworld
+        BiomeSpec(0xFF1A0810.toInt(), 0xFF2C151B.toInt(), R.drawable.bg_biome_2, R.drawable.pipe_biome_2, R.drawable.ground_biome_2, 2, intArrayOf(0xFF8C24, 0xFFE066)),
+        // 3 (120): Astral Void / Crystal Rift
+        BiomeSpec(0xFF090616.toInt(), 0xFFD4C9A1.toInt(), R.drawable.bg_biome_3, R.drawable.pipe_biome_3, R.drawable.ground_biome_3, 3, intArrayOf(0xE48CFF, 0xFFFFFF)),
+        // 4 (160): Celestial Aurora Sanctuary
+        BiomeSpec(0xFF061326.toInt(), 0xFF1B4157.toInt(), R.drawable.bg_biome_4, R.drawable.pipe_biome_4, R.drawable.ground_biome_4, 4, intArrayOf(0xFFE57F, 0x52FFBE, 0xFFFFFF)),
+        // 5 (200): Sakura Spring
+        BiomeSpec(0xFFF598B8.toInt(), 0xFFD4B09B.toInt(), R.drawable.bg_biome_5, R.drawable.pipe_biome_5, R.drawable.ground_biome_5, 1, intArrayOf(0xFFD1E3, 0xFF9EC0, 0xFFFFFF)),
+        // 6 (240): Sunken Atlantis
+        BiomeSpec(0xFF0A3A52.toInt(), 0xFFC2B280.toInt(), R.drawable.bg_biome_6, R.drawable.pipe_biome_6, R.drawable.ground_biome_6, 2, intArrayOf(0xA6FFF5, 0xFFFFFF)),
+        // 7 (280): Golden Pharaoh Sands
+        BiomeSpec(0xFF2C6BB0.toInt(), 0xFFE0BC75.toInt(), R.drawable.bg_biome_7, R.drawable.pipe_biome_7, R.drawable.ground_biome_7, 3, intArrayOf(0xFFF0B3, 0xE8B65A)),
+        // 8 (320): Emerald Rainforest
+        BiomeSpec(0xFF1C5C4A.toInt(), 0xFF5C4028.toInt(), R.drawable.bg_biome_8, R.drawable.pipe_biome_8, R.drawable.ground_biome_8, 4, intArrayOf(0xCCFF66, 0x7AF2FF)),
+        // 9 (360): Glacier Peaks
+        BiomeSpec(0xFF245C8C.toInt(), 0xFFD8F1FA.toInt(), R.drawable.bg_biome_9, R.drawable.pipe_biome_9, R.drawable.ground_biome_9, 1, intArrayOf(0xFFFFFF, 0xCCF5FF)),
+        // 10 (400): Cyberpunk Neon City
+        BiomeSpec(0xFF090418.toInt(), 0xFF18162E.toInt(), R.drawable.bg_biome_10, R.drawable.pipe_biome_10, R.drawable.ground_biome_10, 1, intArrayOf(0x00F5FF, 0xFF2E93)),
+        // 11 (440): Bioluminescent Mushroom Cavern
+        BiomeSpec(0xFF0A0C24.toInt(), 0xFF1F2A4D.toInt(), R.drawable.bg_biome_11, R.drawable.pipe_biome_11, R.drawable.ground_biome_11, 2, intArrayOf(0x45F5D8, 0xFF70D9)),
+        // 12 (480): Steampunk Skyworks
+        BiomeSpec(0xFF7A5B47.toInt(), 0xFF6E5442.toInt(), R.drawable.bg_biome_12, R.drawable.pipe_biome_12, R.drawable.ground_biome_12, 3, intArrayOf(0xFFF2D4, 0xFFE099)),
+        // 13 (520): Candy Kingdom
+        BiomeSpec(0xFF6ED8FF.toInt(), 0xFFF2C48D.toInt(), R.drawable.bg_biome_13, R.drawable.pipe_biome_13, R.drawable.ground_biome_13, 1, intArrayOf(0xFF5E9C, 0xFFD24C, 0x5CE1FF)),
+        // 14 (560): Haunted Midnight Manor
+        BiomeSpec(0xFF0D0B1A.toInt(), 0xFF353547.toInt(), R.drawable.bg_biome_14, R.drawable.pipe_biome_14, R.drawable.ground_biome_14, 3, intArrayOf(0x82FF70, 0xD6E8FF)),
+        // 15 (600): Toxic Wasteland
+        BiomeSpec(0xFF2E3818.toInt(), 0xFF424739.toInt(), R.drawable.bg_biome_15, R.drawable.pipe_biome_15, R.drawable.ground_biome_15, 2, intArrayOf(0xA8FF2E, 0xFFD82E)),
+        // 16 (640): Crystalline Geode Cavern
+        BiomeSpec(0xFF10183D.toInt(), 0xFF2E3F73.toInt(), R.drawable.bg_biome_16, R.drawable.pipe_biome_16, R.drawable.ground_biome_16, 4, intArrayOf(0x70E8FF, 0xFF85DF, 0xFFFFFF)),
+        // 17 (680): Red Mars Colony
+        BiomeSpec(0xFF6E281C.toInt(), 0xFF9E4229.toInt(), R.drawable.bg_biome_17, R.drawable.pipe_biome_17, R.drawable.ground_biome_17, 3, intArrayOf(0xFFB28A, 0xE88F61)),
+        // 18 (720): Stormy Thunder Peaks
+        BiomeSpec(0xFF151D29.toInt(), 0xFF323E4F.toInt(), R.drawable.bg_biome_18, R.drawable.pipe_biome_18, R.drawable.ground_biome_18, 1, intArrayOf(0xA6D8FF, 0xFFF59D)),
+        // 19 (760): Synthwave Outrun
+        BiomeSpec(0xFF12042B.toInt(), 0xFF1A0838.toInt(), R.drawable.bg_biome_19, R.drawable.pipe_biome_19, R.drawable.ground_biome_19, 3, intArrayOf(0x00F5FF, 0xFF2E93, 0xFFF066)),
+        // 20 (800): Floating Sky Citadel
+        BiomeSpec(0xFF1F75DB.toInt(), 0xFFDCEAF7.toInt(), R.drawable.bg_biome_20, R.drawable.pipe_biome_20, R.drawable.ground_biome_20, 1, intArrayOf(0xFFFFFF, 0xFFE484)),
+        // 21 (840): Bamboo Mist Highlands
+        BiomeSpec(0xFF4B8F7C.toInt(), 0xFF7A8C7D.toInt(), R.drawable.bg_biome_21, R.drawable.pipe_biome_21, R.drawable.ground_biome_21, 3, intArrayOf(0xC8FFC2, 0xFFFFFF)),
+        // 22 (880): Solar Corona
+        BiomeSpec(0xFF4D0E04.toInt(), 0xFFB83E0E.toInt(), R.drawable.bg_biome_22, R.drawable.pipe_biome_22, R.drawable.ground_biome_22, 2, intArrayOf(0xFFF275, 0xFFFFFF, 0xFF8C1A)),
+        // 23 (920): Quantum Matrix
+        BiomeSpec(0xFF020A05.toInt(), 0xFF0A1F12.toInt(), R.drawable.bg_biome_23, R.drawable.pipe_biome_23, R.drawable.ground_biome_23, 1, intArrayOf(0x38FF85, 0xC8FFD8)),
+        // 24 (960): Event Horizon Singularity
+        BiomeSpec(0xFF04030A.toInt(), 0xFF1A1429.toInt(), R.drawable.bg_biome_24, R.drawable.pipe_biome_24, R.drawable.ground_biome_24, 4, intArrayOf(0xFFBE4F, 0xFFFFFF, 0xB8D8FF)),
+        // 25 (1000+): Ascended Prismatic Infinity
+        BiomeSpec(0xFF0A0E2B.toInt(), 0xFF1F2B54.toInt(), R.drawable.bg_biome_25, R.drawable.pipe_biome_25, R.drawable.ground_biome_25, 4, intArrayOf(0xFFE882, 0x52FFBE, 0xFF75C3, 0x5CE1FF)),
+    )
+
+    private val loadedBiomes = AtomicReferenceArray<BiomeBitmaps?>(biomeSpecs.size)
+    private val preloadExecutor = Executors.newSingleThreadExecutor()
     private val birdFrames: Array<Bitmap>
 
     // Pre-allocated paints & rects (ZERO per-frame heap allocations!)
@@ -64,6 +132,11 @@ class FlappyGameView(
         isAntiAlias = false
         style = Paint.Style.FILL
     }
+    private val strokePaint = Paint().apply {
+        isAntiAlias = false
+        style = Paint.Style.STROKE
+        strokeWidth = 10f
+    }
     private val windPaint = Paint().apply {
         color = 0x66FFFFFF
         strokeWidth = 3f
@@ -72,7 +145,6 @@ class FlappyGameView(
     private val srcRect = Rect()
     private val dstRect = Rect()
 
-    // Cached discrete HUD state so Compose is ONLY notified when something on the HUD actually changes!
     private var lastPhase = engine.phase
     private var lastScore = engine.score
     private var lastHighScore = engine.highScore
@@ -93,40 +165,47 @@ class FlappyGameView(
     init {
         val res = context.resources
         val opts = BitmapFactory.Options().apply { inScaled = false }
-        val flipMatrix = Matrix().apply { postScale(1f, -1f) }
-
-        fun loadBmp(id: Int): Bitmap = BitmapFactory.decodeResource(res, id, opts)
-        fun loadBiome(skyHex: Int, sandHex: Int, bgId: Int, pipeId: Int, groundId: Int): BiomeBitmaps {
-            val p = loadBmp(pipeId)
-            val pTop = Bitmap.createBitmap(p, 0, 0, p.width, p.height, flipMatrix, false)
-            return BiomeBitmaps(
-                skyColor = skyHex,
-                sandColor = sandHex,
-                bg = loadBmp(bgId),
-                pipe = p,
-                pipeTop = pTop,
-                ground = loadBmp(groundId),
-            )
-        }
-
-        biomes = arrayOf(
-            // 0: Sunny Meadow (0..39)
-            loadBiome(0xFF4EC0CA.toInt(), 0xFFDED895.toInt(), R.drawable.bg_sky, R.drawable.pipe, R.drawable.ground_tile),
-            // 1: Amber Autumn (40..79)
-            loadBiome(0xFFD66843.toInt(), 0xFFB57B4C.toInt(), R.drawable.bg_biome_1, R.drawable.pipe_biome_1, R.drawable.ground_biome_1),
-            // 2: Abyssal Magma / Underworld (80..119)
-            loadBiome(0xFF1A0810.toInt(), 0xFF2C151B.toInt(), R.drawable.bg_biome_2, R.drawable.pipe_biome_2, R.drawable.ground_biome_2),
-            // 3: Astral Void / Crystal Rift (120..159)
-            loadBiome(0xFF090616.toInt(), 0xFFD4C9A1.toInt(), R.drawable.bg_biome_3, R.drawable.pipe_biome_3, R.drawable.ground_biome_3),
-            // 4: Celestial Aurora Sanctuary (160+ World-Record Endgame)
-            loadBiome(0xFF061326.toInt(), 0xFF1B4157.toInt(), R.drawable.bg_biome_4, R.drawable.pipe_biome_4, R.drawable.ground_biome_4),
-        )
 
         birdFrames = arrayOf(
-            loadBmp(R.drawable.bird_01),
-            loadBmp(R.drawable.bird_02),
-            loadBmp(R.drawable.bird_03),
+            BitmapFactory.decodeResource(res, R.drawable.bird_01, opts),
+            BitmapFactory.decodeResource(res, R.drawable.bird_02, opts),
+            BitmapFactory.decodeResource(res, R.drawable.bird_03, opts),
         )
+
+        // Load Biome 0 synchronously for instant first frame; preload Biomes 1..25 off the UI thread
+        loadedBiomes.set(0, decodeBiome(0))
+        preloadExecutor.execute {
+            for (idx in 1 until biomeSpecs.size) {
+                if (Thread.currentThread().isInterrupted) break
+                if (loadedBiomes.get(idx) == null) {
+                    loadedBiomes.compareAndSet(idx, null, decodeBiome(idx))
+                }
+            }
+        }
+    }
+
+    private fun decodeBiome(index: Int): BiomeBitmaps {
+        val spec = biomeSpecs[index]
+        val res = context.resources
+        val opts = BitmapFactory.Options().apply { inScaled = false }
+        val flipMatrix = Matrix().apply { postScale(1f, -1f) }
+        val pipeBmp = BitmapFactory.decodeResource(res, spec.pipeRes, opts)
+        val pipeTopBmp = Bitmap.createBitmap(pipeBmp, 0, 0, pipeBmp.width, pipeBmp.height, flipMatrix, false)
+        return BiomeBitmaps(
+            spec = spec,
+            bg = BitmapFactory.decodeResource(res, spec.bgRes, opts),
+            pipe = pipeBmp,
+            pipeTop = pipeTopBmp,
+            ground = BitmapFactory.decodeResource(res, spec.groundRes, opts),
+        )
+    }
+
+    private fun getOrLoadBiome(index: Int): BiomeBitmaps {
+        val clamped = index.coerceIn(0, biomeSpecs.lastIndex)
+        loadedBiomes.get(clamped)?.let { return it }
+        val freshly = decodeBiome(clamped)
+        loadedBiomes.compareAndSet(clamped, null, freshly)
+        return loadedBiomes.get(clamped) ?: freshly
     }
 
     override fun onAttachedToWindow() {
@@ -136,6 +215,7 @@ class FlappyGameView(
 
     override fun onDetachedFromWindow() {
         stopLoop()
+        preloadExecutor.shutdownNow()
         super.onDetachedFromWindow()
     }
 
@@ -242,16 +322,20 @@ class FlappyGameView(
         val curIdx = engine.currentBiomeIndex
         val nextIdx = engine.nextBiomeIndex
         val blend = engine.biomeBlendFraction
-        val curBiome = biomes[curIdx]
-        val nextBiome = biomes[nextIdx]
+        val curBiome = getOrLoadBiome(curIdx)
+        val nextBiome = if (nextIdx != curIdx) getOrLoadBiome(nextIdx) else curBiome
         val blendAlpha = (blend * 255f).roundToInt().coerceIn(0, 255)
         val isBlending = blendAlpha > 0 && curIdx != nextIdx
 
-        // 1. Sky base color (blended cleanly in integer ARGB)
-        val skyColor = if (isBlending) lerpArgb(curBiome.skyColor, nextBiome.skyColor, blend) else curBiome.skyColor
+        // 1. Sky fill
+        val skyColor = if (isBlending) {
+            lerpArgb(curBiome.spec.skyColor, nextBiome.spec.skyColor, blend)
+        } else {
+            curBiome.spec.skyColor
+        }
         canvas.drawColor(skyColor)
 
-        // 2. Seamless horizontally-tiled parallax background (cross-fades smoothly during 10-pipe transition)
+        // 2. Seamless parallax background
         val bgWorldHeight = 10.6667f
         val bgWorldWidth = bgWorldHeight * (curBiome.bg.width.toFloat() / curBiome.bg.height.toFloat())
         val bgPixelW = (bgWorldWidth * ppu).roundToInt().coerceAtLeast(1)
@@ -271,11 +355,11 @@ class FlappyGameView(
             bx += bgPixelW
         }
 
-        // 2b. Subtle per-biome animated atmospheric particles (autumn leaves, embers, void motes, stardust)
+        // 2b. Lightweight per-biome animated atmospheric particles
         val groundTopScreenY = centerY - FlappyGameEngine.GROUND_TOP_Y * ppu
-        drawBiomeAtmosphere(canvas, w.toFloat(), groundTopScreenY, curIdx, nextIdx, blend)
+        drawBiomeAtmosphere(canvas, w.toFloat(), groundTopScreenY, curBiome.spec, nextBiome.spec, blend)
 
-        // 3. Pipes (clipped cleanly above ground surface)
+        // 3. Pipes (Ghost Pipes smoothly turn 100% invisible [alpha = 0] before reappearing!)
         val pipePixelW = (FlappyGameEngine.PIPE_WIDTH * ppu).roundToInt().coerceAtLeast(1)
         val pipePixelH = (FlappyGameEngine.PIPE_SPRITE_HEIGHT * ppu).roundToInt().coerceAtLeast(1)
         val pipeSrcW = curBiome.pipe.width
@@ -289,13 +373,16 @@ class FlappyGameView(
         for (i in 0 until pipes.size) {
             val pipe = pipes[i]
             val pipeAlpha = if (isGhostMode) {
-                ((0.24f + 0.76f * (0.5f + 0.5f * sin(clock * 3.4f + pipe.ghostPhase))) * 255f)
-                    .roundToInt().coerceIn(55, 255)
+                // Shaped wave: stays solid -> fades to 0 -> fully invisible beat -> fades back in
+                val wave = sin(clock * 2.8f + pipe.ghostPhase)
+                val norm = ((wave + 0.35f) / 0.70f).coerceIn(0f, 1f)
+                (norm * 255f).roundToInt()
             } else {
                 255
             }
-            spritePaint.alpha = pipeAlpha
+            if (pipeAlpha <= 0) continue
 
+            spritePaint.alpha = pipeAlpha
             val leftPx = ((centerX + pipe.x * ppu) - pipePixelW * 0.5f).roundToInt()
             val rightPx = leftPx + pipePixelW
 
@@ -351,14 +438,18 @@ class FlappyGameView(
             }
         }
 
-        // 4. Seamless horizontally-tiled floor + sand extension
+        // 4. Seamless floor + sand extension
         val groundWorldH = 2.0f
         val groundWorldW = groundWorldH * (curBiome.ground.width.toFloat() / curBiome.ground.height.toFloat())
         val groundPixelW = (groundWorldW * ppu).roundToInt().coerceAtLeast(1)
         val groundPixelH = (groundWorldH * ppu).roundToInt().coerceAtLeast(1)
         val groundTopInt = floor(groundTopScreenY).toInt()
 
-        solidPaint.color = if (isBlending) lerpArgb(curBiome.sandColor, nextBiome.sandColor, blend) else curBiome.sandColor
+        solidPaint.color = if (isBlending) {
+            lerpArgb(curBiome.spec.sandColor, nextBiome.spec.sandColor, blend)
+        } else {
+            curBiome.spec.sandColor
+        }
         canvas.drawRect(0f, groundTopScreenY + groundPixelH * 0.5f, w.toFloat(), h.toFloat(), solidPaint)
 
         val groundScrollPx = ((engine.groundScrollOffset * groundPixelW) % groundPixelW).roundToInt()
@@ -374,7 +465,7 @@ class FlappyGameView(
             gx += groundPixelW
         }
 
-        // 5. Bird sprite (supports Tiny Bird, Giant Bird, and 2X Score golden aura)
+        // 5. Bird sprite
         val birdCenterX = centerX + engine.birdX * ppu
         val birdCenterY = centerY - engine.birdY * ppu
         val birdScale = engine.effectiveBirdScale
@@ -399,72 +490,74 @@ class FlappyGameView(
         dstRect.set(birdLeft, birdTop, birdLeft + birdW, birdTop + birdH)
         canvas.drawBitmap(frame, null, dstRect, spritePaint)
         spritePaint.alpha = 255
+
+        // Subtle cyan time-warp border pulse during BULLET TIME (SLOW_MOTION)
+        if (engine.activeModifier == GameModifier.SLOW_MOTION) {
+            val pulseAlpha = ((0.35f + 0.25f * sin(clock * 4f)) * 255f).roundToInt().coerceIn(40, 180)
+            strokePaint.color = (pulseAlpha shl 24) or 0x5CE1FF
+            canvas.drawRect(5f, 5f, w - 5f, h - 5f, strokePaint)
+        }
     }
 
     private fun drawBiomeAtmosphere(
         canvas: Canvas,
         w: Float,
         groundY: Float,
-        curIdx: Int,
-        nextIdx: Int,
+        curSpec: BiomeSpec,
+        nextSpec: BiomeSpec,
         blend: Float,
     ) {
-        val clock = engine.modeClockSeconds
-        val activeBiome = if (blend > 0.5f) nextIdx else curIdx
+        val spec = if (blend > 0.5f) nextSpec else curSpec
+        if (spec.particleStyle == 0 || spec.particleColors.isEmpty()) return
+
         val alphaScale = when {
-            activeBiome == 0 -> 0f
-            curIdx == nextIdx -> 1f
+            curSpec === nextSpec -> 1f
             blend > 0.5f -> (blend - 0.5f) * 2f
             else -> (0.5f - blend) * 2f
         }
         if (alphaScale <= 0.04f) return
 
-        val a = (alphaScale * 220f).roundToInt().coerceIn(0, 255)
-        when (activeBiome) {
-            1 -> {
-                // Drifting golden/crimson autumn leaves
-                for (i in 0 until 10) {
-                    val px = w - ((clock * (60f + i * 9f) + i * 137f) % (w + 20f))
-                    val py = ((clock * (42f + i * 6f) + i * 97f) % groundY)
-                    val wobble = sin(clock * 3f + i) * 10f
-                    solidPaint.color = ((a shl 24) or if (i % 3 == 0) 0xFFD24C else if (i % 3 == 1) 0xFF6B2B else 0xD9381E)
-                    canvas.drawRect(px, py + wobble, px + 9f, py + wobble + 5f, solidPaint)
+        val clock = engine.modeClockSeconds
+        val baseAlpha = (alphaScale * 220f).roundToInt().coerceIn(0, 255)
+        val colors = spec.particleColors
+        val count = 11
+
+        when (spec.particleStyle) {
+            1 -> { // Falling (leaves, petals, snow, neon rain, sprinkles)
+                for (i in 0 until count) {
+                    val px = w - ((clock * (58f + i * 8f) + i * 137f) % (w + 20f))
+                    val py = ((clock * (48f + i * 7f) + i * 97f) % groundY)
+                    val wobble = sin(clock * 2.8f + i) * 9f
+                    solidPaint.color = (baseAlpha shl 24) or colors[i % colors.size]
+                    canvas.drawRect(px, py + wobble, px + 8f, py + wobble + 5f, solidPaint)
                 }
             }
 
-            2 -> {
-                // Rising glowing underworld embers
-                for (i in 0 until 12) {
-                    val px = ((i * 89 + 19) % 100) / 100f * w + sin(clock * 2.4f + i) * 16f
-                    val py = groundY - ((clock * (65f + i * 10f) + i * 109f) % groundY)
-                    solidPaint.color = ((a shl 24) or if (i % 2 == 0) 0xFFFF8C24.toInt() and 0xFFFFFF else 0xFFE066)
+            2 -> { // Rising (embers, bubbles, spores, acid mist, solar sparks)
+                for (i in 0 until count) {
+                    val px = ((i * 89 + 19) % 100) / 100f * w + sin(clock * 2.3f + i) * 14f
+                    val py = groundY - ((clock * (62f + i * 9f) + i * 109f) % groundY)
+                    solidPaint.color = (baseAlpha shl 24) or colors[i % colors.size]
                     canvas.drawRect(px, py, px + 6f, py + 6f, solidPaint)
                 }
             }
 
-            3 -> {
-                // Drifting astral void crystal motes
-                for (i in 0 until 12) {
-                    val px = w - ((clock * (36f + i * 5f) + i * 113f) % (w + 16f))
+            3 -> { // Drifting horizontal motes (dust, steam, wisps, synth sparks)
+                for (i in 0 until count) {
+                    val px = w - ((clock * (42f + i * 6f) + i * 113f) % (w + 16f))
                     val py = ((i * 73 + 15) % 90) / 100f * groundY + sin(clock * 1.8f + i) * 14f
-                    solidPaint.color = ((a shl 24) or if (i % 2 == 0) 0xE48CFF else 0xFFFFFF)
-                    canvas.drawRect(px, py, px + 5f, py + 5f, solidPaint)
+                    solidPaint.color = (baseAlpha shl 24) or colors[i % colors.size]
+                    canvas.drawRect(px, py, px + 6f, py + 5f, solidPaint)
                 }
             }
 
-            4 -> {
-                // Shimmering celestial golden & aurora emerald stardust
-                for (i in 0 until 14) {
-                    val px = w - ((clock * (44f + i * 6f) + i * 127f) % (w + 16f))
-                    val py = ((i * 67 + 11) % 88) / 100f * groundY + sin(clock * 2.1f + i * 1.3f) * 12f
-                    val tw = (0.5f + 0.5f * sin(clock * 3.5f + i * 1.7f))
-                    val pa = (a * tw).roundToInt().coerceIn(0, 255)
-                    val rgb = when (i % 3) {
-                        0 -> 0xFFE57F
-                        1 -> 0x52FFBE
-                        else -> 0xFFFFFF
-                    }
-                    solidPaint.color = (pa shl 24) or rgb
+            4 -> { // Twinkling cosmic stardust / fireflies / prism glints
+                for (i in 0 until count + 2) {
+                    val px = w - ((clock * (38f + i * 5f) + i * 127f) % (w + 16f))
+                    val py = ((i * 67 + 11) % 88) / 100f * groundY + sin(clock * 2.0f + i * 1.3f) * 12f
+                    val tw = 0.45f + 0.55f * sin(clock * 3.4f + i * 1.7f)
+                    val pa = (baseAlpha * tw).roundToInt().coerceIn(0, 255)
+                    solidPaint.color = (pa shl 24) or colors[i % colors.size]
                     canvas.drawRect(px, py, px + 6f, py + 6f, solidPaint)
                 }
             }

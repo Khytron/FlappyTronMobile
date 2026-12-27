@@ -526,7 +526,7 @@ object QuizRepository {
             listOf("Uranus"),
             "This pale cyan ice giant sits seventh from the Sun with an extreme 98-degree axial tilt, giving it 42-year-long polar summers.",
         ),
-    ) + ExtraScienceQuestions.questions
+    ) + ExtraScienceQuestions.questions + BonusScienceQuestionsA.questions + BonusScienceQuestionsB.questions
 
     fun nextQuestion(
         previousQuestion: QuizQuestion? = null,

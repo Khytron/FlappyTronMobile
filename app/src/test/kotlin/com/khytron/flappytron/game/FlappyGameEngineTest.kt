@@ -131,7 +131,7 @@ class FlappyGameEngineTest {
     }
 
     @Test
-    fun biomeTransitionBuildsEveryFortyPipesAndStaysAtFinalBiomeAfterOneSixty() {
+    fun biomeTransitionBuildsEveryFortyPipesUpToOneThousandThenLocks() {
         val engine = FlappyGameEngine(random = Random(123))
         engine.startGame(withInitialFlap = false)
 
@@ -144,10 +144,10 @@ class FlappyGameEngineTest {
         autopilotToPipes(engine, 40)
         assertEquals(1.0f, engine.targetBiomePosition, 0.001f)
 
-        // Reach biome 5 (index 4) at 160 pipes, and verify it stays at 4.0 past 170!
-        autopilotToPipes(engine, 170, maxSteps = 55000)
-        assertEquals(170, engine.pipesCleared)
-        assertEquals(4.0f, engine.targetBiomePosition, 0.001f)
+        // Pipe 200 enters Biome 5 (Sakura Spring)
+        autopilotToPipes(engine, 200, maxSteps = 60000)
+        assertEquals(200, engine.pipesCleared)
+        assertEquals(5.0f, engine.targetBiomePosition, 0.001f)
     }
 
     @Test

@@ -10,8 +10,8 @@ import kotlin.random.Random
 class QuizRepositoryTest {
 
     @Test
-    fun hasTwoHundredScienceQuestionsWithNonSpoilerHints() {
-        assertEquals(200, QuizRepository.questions.size)
+    fun hasFourHundredScienceQuestionsWithNonSpoilerHints() {
+        assertEquals(400, QuizRepository.questions.size)
         for (q in QuizRepository.questions) {
             assertTrue("Blank prompt", q.prompt.isNotBlank())
             assertTrue("No accepted answers for ${q.prompt}", q.acceptedAnswers.isNotEmpty())
