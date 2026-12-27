@@ -280,8 +280,8 @@ class SoundController(
     companion object {
         // Exact volume levels from volumeScript.cs: Mute, Low, Medium, High
         private val VOLUME_LEVELS = floatArrayOf(0.0f, 0.33f, 0.66f, 1.0f)
-        // Gentle BGM mix ceiling so music stays chill and never distracts from gameplay/SFX
-        private const val BGM_VOLUME_SCALE = 0.55f
+        // Balanced BGM mix ceiling so music feels lively without overpowering SFX
+        private const val BGM_VOLUME_SCALE = 0.62f
         private const val CROSSFADE_STEPS = 14
         private const val CROSSFADE_STEP_MS = 100L
 
