@@ -280,6 +280,16 @@ fun FlappyTronScreen(
         syncObservedState()
     }
 
+    // Silently recover existing cloud scores & reserved username on launch (e.g. after reinstall)
+    LaunchedEffect(leaderboardRepository) {
+        val synced = leaderboardRepository?.syncCurrentPlayerFromCloud() ?: return@LaunchedEffect
+        onUploadedScoreUpdated(false, synced.normalScore)
+        onUploadedScoreUpdated(true, synced.hardScore)
+        if (uploadPlayerName.isBlank() && !synced.playerName.isNullOrBlank()) {
+            uploadPlayerName = LeaderboardRepository.sanitizePlayerName(synced.playerName)
+        }
+    }
+
     val safeTopInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout)
     val anyModalOpen = showLeaderboardDialog || showUploadDialog || showFlashcardsDialog || showHardModeLockedDialog
     val activeModeUploadedScore = if (hardModeEnabled) lastUploadedHardLbScore else lastUploadedNormalLbScore
@@ -1624,7 +1634,7 @@ private fun UploadScoreOverlay(
             Spacer(modifier = Modifier.height(6.dp))
 
             Text(
-                text = "Letters & numbers only (max 15). Replaces your old PB.",
+                text = "Unique name, 1–15 letters or numbers. Updates your entry.",
                 fontFamily = FontFamily.Monospace,
                 fontSize = 12.sp,
                 color = FlappyDarkText,

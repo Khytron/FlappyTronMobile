@@ -1,12 +1,16 @@
 package com.khytron.flappytron.data
 
+import android.annotation.SuppressLint
 import android.content.Context
+import android.provider.Settings
 import androidx.core.content.edit
+import java.security.MessageDigest
 import java.util.UUID
 
 class GamePreferences(context: Context) {
 
-    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     var highScore: Int
         get() = prefs.getInt(KEY_HIGH_SCORE, 0)
@@ -26,15 +30,51 @@ class GamePreferences(context: Context) {
             prefs.edit { putInt(KEY_MUSIC_VOLUME_STATE, value.coerceIn(0, 3)) }
         }
 
-    /** Stable unique ID per install so re-uploading a PB replaces the player's previous entry. */
+    /**
+     * Reinstall-persistent, privacy-hashed player ID derived from app-scoped ANDROID_ID.
+     * On Android 8.0+ (API 26+), ANDROID_ID is unique per (signing key, device, user) and
+     * survives uninstall/reinstall so players can't spam duplicate leaderboard entries.
+     * Falls back to a persisted random UUID if ANDROID_ID is unavailable.
+     */
     val playerId: String
+        @SuppressLint("HardwareIds")
         get() {
+            val stableDeviceId = runCatching {
+                val rawAndroidId = Settings.Secure.getString(
+                    appContext.contentResolver,
+                    Settings.Secure.ANDROID_ID,
+                )
+                if (!rawAndroidId.isNullOrBlank() && rawAndroidId != LEGACY_EMULATOR_ANDROID_ID) {
+                    sha256Hex("flappytron_player_v1:$rawAndroidId").take(32)
+                } else {
+                    null
+                }
+            }.getOrNull()
+
+            if (stableDeviceId != null) {
+                val saved = prefs.getString(KEY_PLAYER_ID, null)
+                if (saved != stableDeviceId) {
+                    prefs.edit { putString(KEY_PLAYER_ID, stableDeviceId) }
+                }
+                return stableDeviceId
+            }
+
             val existing = prefs.getString(KEY_PLAYER_ID, null)
             if (!existing.isNullOrBlank()) return existing
             val generated = UUID.randomUUID().toString().replace("-", "")
             prefs.edit { putString(KEY_PLAYER_ID, generated) }
             return generated
         }
+
+    private fun sha256Hex(input: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+        val sb = StringBuilder(digest.size * 2)
+        for (b in digest) {
+            sb.append(HEX_CHARS[(b.toInt() shr 4) and 0xF])
+            sb.append(HEX_CHARS[b.toInt() and 0xF])
+        }
+        return sb.toString()
+    }
 
     var playerName: String
         get() = prefs.getString(KEY_PLAYER_NAME, "") ?: ""
@@ -105,6 +145,8 @@ class GamePreferences(context: Context) {
         private const val KEY_LAST_UPLOADED_HARD_LB_SCORE = "last_uploaded_hard_lb_score"
         private const val KEY_LOCAL_HARD_LEADERBOARD = "local_hard_leaderboard_json"
         private const val KEY_HARD_MODE = "hard_mode_enabled"
+        private const val LEGACY_EMULATOR_ANDROID_ID = "9774d56d682e549c"
+        private const val HEX_CHARS = "0123456789abcdef"
         const val DEFAULT_FLASHCARD_DECK_ID = "default_science"
         const val DEFAULT_VOLUME_STATE = 3 // High (1.0f)
     }

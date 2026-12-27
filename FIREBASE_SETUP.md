@@ -2,42 +2,49 @@
 
 FlappyTron uses **Firebase Realtime Database** on Google's **free-forever Spark plan** (no credit card required, never pauses from inactivity).
 
-Until you paste your database URL, the leaderboard automatically runs in **local preview mode** on your device so you can test the full UI and Personal Best upload flow right away.
+Until you paste your database URL, the leaderboard automatically runs in **local preview mode** on your device so you can test the full UI and upload flow right away.
 
-## 2-Minute Setup
+## Features Enforced Server-Side
+- **Unique Usernames (Case-Insensitive):** `/usernames/<lowercaseName>` locks each username to one `playerId` so nobody can copy or impersonate another player's name.
+- **Reinstall-Persistent Player ID:** Derived via `SHA-256` from Android's app-scoped `ANDROID_ID` (survives uninstall & reinstall on Android 8.0+ without permissions) so players can't spam duplicate leaderboard entries.
+- **Separate Normal & Hard Leaderboards:** `/leaderboard` and `/leaderboard_hard` each enforce non-decreasing scores (you can only replace your own score with a higher one).
 
-1. Go to [https://console.firebase.google.com](https://console.firebase.google.com) and click **Create a project** (e.g. `FlappyTron`, Spark Free plan — you can disable Google Analytics).
-2. In the left sidebar, click **Build → Realtime Database → Create Database**.
-3. Pick your nearest region and start in **Locked mode** (we'll paste clean rules next).
-4. Copy your Database URL at the top of the Data tab — it looks like:
-   ```
-   https://flappytron-xxxxx-default-rtdb.firebaseio.com
-   ```
-5. Click the **Rules** tab and paste these rules (validates 1–15 alphanumeric names, positive integer scores, and enables fast top-score queries), then click **Publish**:
-   ```json
-   {
-     "rules": {
-       "leaderboard": {
-         ".read": true,
-         ".indexOn": ["score"],
-         "$playerId": {
-           ".write": true,
-           ".validate": "newData.hasChildren(['name', 'score', 'updatedAt']) && newData.child('name').isString() && newData.child('name').val().matches(/^[A-Za-z0-9]{1,15}$/) && newData.child('score').isNumber() && newData.child('score').val() > 0 && newData.child('score').val() < 100000 && newData.child('updatedAt').isNumber()"
-         }
-       },
-       "leaderboard_hard": {
-         ".read": true,
-         ".indexOn": ["score"],
-         "$playerId": {
-           ".write": true,
-           ".validate": "newData.hasChildren(['name', 'score', 'updatedAt']) && newData.child('name').isString() && newData.child('name').val().matches(/^[A-Za-z0-9]{1,15}$/) && newData.child('score').isNumber() && newData.child('score').val() > 0 && newData.child('score').val() < 100000 && newData.child('updatedAt').isNumber()"
-         }
-       }
-     }
-   }
-   ```
-6. Open `app/src/main/res/values/strings.xml` and paste your Database URL into `firebase_leaderboard_url`:
-   ```xml
-   <string name="firebase_leaderboard_url" translatable="false">https://flappytron-xxxxx-default-rtdb.firebaseio.com</string>
-   ```
-7. Rebuild and run — your Global Leaderboard is now live worldwide! Every time a player sets a new Personal Best and uploads it, their stable `playerId` entry is replaced automatically so each player only has one top entry.
+## Resetting the Leaderboard
+1. Open **Firebase Console → Build → Realtime Database → Data**.
+2. Hover over `leaderboard`, `leaderboard_hard`, and `usernames`, and click the red **X (Delete)** icon on each one you want to clear.
+
+## Firebase Realtime Database Rules
+Go to **Firebase Console → Build → Realtime Database → Rules**, paste these rules, and click **Publish**:
+
+```json
+{
+  "rules": {
+    "usernames": {
+      ".read": true,
+      "$nameKey": {
+        ".write": "!data.exists() || data.val() === newData.val()",
+        ".validate": "$nameKey.matches(/^[a-z0-9]{1,15}$/) && newData.isString() && newData.val().matches(/^[a-f0-9]{32}$/)"
+      }
+    },
+    "leaderboard": {
+      ".read": true,
+      ".indexOn": ["score"],
+      "$playerId": {
+        ".write": "newData.exists()",
+        ".validate": "newData.hasChildren(['name', 'score', 'updatedAt']) && newData.child('name').isString() && newData.child('name').val().matches(/^[A-Za-z0-9]{1,15}$/) && newData.child('score').isNumber() && newData.child('score').val() > 0 && newData.child('score').val() < 100000 && (!data.exists() || newData.child('score').val() > data.child('score').val()) && newData.child('updatedAt').isNumber() && root.child('usernames').child(newData.child('name').val().toLowerCase()).val() === $playerId"
+      }
+    },
+    "leaderboard_hard": {
+      ".read": true,
+      ".indexOn": ["score"],
+      "$playerId": {
+        ".write": "newData.exists()",
+        ".validate": "newData.hasChildren(['name', 'score', 'updatedAt']) && newData.child('name').isString() && newData.child('name').val().matches(/^[A-Za-z0-9]{1,15}$/) && newData.child('score').isNumber() && newData.child('score').val() > 0 && newData.child('score').val() < 100000 && (!data.exists() || newData.child('score').val() > data.child('score').val()) && newData.child('updatedAt').isNumber() && root.child('usernames').child(newData.child('name').val().toLowerCase()).val() === $playerId"
+      }
+    }
+  }
+}
+```
+
+## Database URL in App
+Already configured in `app/src/main/res/values/strings.xml` under `firebase_leaderboard_url`.
