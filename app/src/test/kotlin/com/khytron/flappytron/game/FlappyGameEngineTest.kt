@@ -461,4 +461,25 @@ class FlappyGameEngineTest {
         assertTrue(engine.isNewHighScore)
         assertTrue(events.any { it is GameEvent.HighScoreUpdated })
     }
+
+    @Test
+    fun birdJuiceEventCountersIncrementOnFlapAndHit() {
+        val engine = FlappyGameEngine(random = Random(29))
+        val initialFlap = engine.flapEventId
+        val initialHit = engine.hitEventId
+
+        engine.startGame(withInitialFlap = true)
+        assertEquals(initialFlap + 1, engine.flapEventId)
+
+        engine.flap()
+        assertEquals(initialFlap + 2, engine.flapEventId)
+
+        var ticks = 0
+        while (engine.phase == GamePhase.PLAYING && ticks < 200) {
+            engine.update(0.03f)
+            ticks++
+        }
+        assertEquals(GamePhase.QUIZ, engine.phase)
+        assertEquals(initialHit + 1, engine.hitEventId)
+    }
 }

@@ -2,7 +2,10 @@ package com.khytron.flappytron.data
 
 import com.khytron.flappytron.game.QuizQuestion
 import com.khytron.flappytron.game.QuizRepository
+import java.io.ByteArrayOutputStream
 import java.util.UUID
+import java.util.zip.Deflater
+import java.util.zip.Inflater
 
 interface FlashcardStore {
     var customDecksSerialized: String
@@ -240,11 +243,148 @@ class FlashcardRepository(
         store.customDecksSerialized = encodeDecks(customDecks)
     }
 
+    fun exportDeckCode(deckId: String): Result<String> {
+        val deck = if (deckId == DEFAULT_DECK_ID) {
+            return Result.failure(IllegalArgumentException("Only custom decks can be shared."))
+        } else {
+            customDecks.firstOrNull { it.id == deckId }
+                ?: return Result.failure(IllegalArgumentException("Deck not found."))
+        }
+        if (deck.questions.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Add at least one Q&A card before sharing."))
+        }
+        return try {
+            val json = encodeDecks(listOf(deck))
+            val compressed = deflateBytes(json.toByteArray(Charsets.UTF_8))
+            Result.success(SHARE_CODE_PREFIX + encodeBase64Url(compressed))
+        } catch (e: Exception) {
+            Result.failure(Exception("Could not create share code.", e))
+        }
+    }
+
+    fun importDeckCode(rawCode: String): Result<FlashcardDeck> {
+        if (customDecks.size >= MAX_CUSTOM_DECKS) {
+            return Result.failure(IllegalArgumentException("Maximum of $MAX_CUSTOM_DECKS custom decks reached."))
+        }
+        val cleaned = rawCode.filterNot { it.isWhitespace() }
+        if (!cleaned.startsWith(SHARE_CODE_PREFIX)) {
+            return Result.failure(IllegalArgumentException("Invalid code. Must start with $SHARE_CODE_PREFIX"))
+        }
+        val payload = cleaned.removePrefix(SHARE_CODE_PREFIX)
+        if (payload.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Share code is empty."))
+        }
+        return try {
+            val compressed = decodeBase64Url(payload)
+            val jsonBytes = inflateBytes(compressed, MAX_SHARE_DECOMPRESSED_BYTES)
+            val decoded = decodeDecks(jsonBytes.toString(Charsets.UTF_8))
+            val source = decoded.firstOrNull()
+                ?: return Result.failure(IllegalArgumentException("Could not read deck data from code."))
+            if (source.questions.isEmpty()) {
+                return Result.failure(IllegalArgumentException("Imported deck has no valid questions."))
+            }
+            val imported = FlashcardDeck(
+                id = "custom_${UUID.randomUUID().toString().replace("-", "").take(12)}",
+                title = sanitizeTitle(source.title).ifEmpty { "Imported Deck" },
+                questions = source.questions,
+                isDefault = false,
+            )
+            customDecks.add(imported)
+            persist()
+            Result.success(imported)
+        } catch (_: Exception) {
+            Result.failure(IllegalArgumentException("Invalid or corrupted deck code."))
+        }
+    }
+
     companion object {
         const val DEFAULT_DECK_ID = GamePreferences.DEFAULT_FLASHCARD_DECK_ID
         const val DEFAULT_DECK_TITLE = "Default Science & CS"
         const val MAX_CUSTOM_DECKS = 10
         const val MAX_DECK_TITLE_LENGTH = 24
+        const val SHARE_CODE_PREFIX = "FTDECK1:"
+        private const val MAX_SHARE_DECOMPRESSED_BYTES = 262_144
+        private const val B64URL_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+        private fun deflateBytes(input: ByteArray): ByteArray {
+            val deflater = Deflater(Deflater.DEFAULT_COMPRESSION)
+            return try {
+                deflater.setInput(input)
+                deflater.finish()
+                val out = ByteArrayOutputStream(input.size)
+                val buf = ByteArray(1024)
+                while (!deflater.finished()) {
+                    val count = deflater.deflate(buf)
+                    if (count > 0) out.write(buf, 0, count)
+                }
+                out.toByteArray()
+            } finally {
+                deflater.end()
+            }
+        }
+
+        private fun inflateBytes(input: ByteArray, maxBytes: Int): ByteArray {
+            val inflater = Inflater()
+            return try {
+                inflater.setInput(input)
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(1024)
+                while (!inflater.finished()) {
+                    val count = inflater.inflate(buf)
+                    if (count == 0) {
+                        if (inflater.needsInput() || inflater.needsDictionary()) {
+                            throw IllegalArgumentException("Truncated compressed data")
+                        }
+                    } else {
+                        if (out.size() + count > maxBytes) {
+                            throw IllegalArgumentException("Decompressed deck exceeds size limit")
+                        }
+                        out.write(buf, 0, count)
+                    }
+                }
+                out.toByteArray()
+            } finally {
+                inflater.end()
+            }
+        }
+
+        private fun encodeBase64Url(bytes: ByteArray): String {
+            val sb = StringBuilder(((bytes.size + 2) / 3) * 4)
+            var i = 0
+            while (i < bytes.size) {
+                val b0 = bytes[i].toInt() and 0xFF
+                val b1 = if (i + 1 < bytes.size) bytes[i + 1].toInt() and 0xFF else -1
+                val b2 = if (i + 2 < bytes.size) bytes[i + 2].toInt() and 0xFF else -1
+                sb.append(B64URL_ALPHABET[b0 ushr 2])
+                sb.append(B64URL_ALPHABET[((b0 and 0x03) shl 4) or (if (b1 >= 0) b1 ushr 4 else 0)])
+                if (b1 >= 0) {
+                    sb.append(B64URL_ALPHABET[((b1 and 0x0F) shl 2) or (if (b2 >= 0) b2 ushr 6 else 0)])
+                }
+                if (b2 >= 0) {
+                    sb.append(B64URL_ALPHABET[b2 and 0x3F])
+                }
+                i += 3
+            }
+            return sb.toString()
+        }
+
+        private fun decodeBase64Url(text: String): ByteArray {
+            val clean = text.trimEnd('=')
+            val out = ByteArrayOutputStream((clean.length * 3) / 4)
+            var buffer = 0
+            var bits = 0
+            for (ch in clean) {
+                val value = B64URL_ALPHABET.indexOf(ch)
+                if (value < 0) throw IllegalArgumentException("Invalid Base64URL char '$ch'")
+                buffer = (buffer shl 6) or value
+                bits += 6
+                if (bits >= 8) {
+                    bits -= 8
+                    out.write((buffer ushr bits) and 0xFF)
+                }
+            }
+            return out.toByteArray()
+        }
 
         fun sanitizeTitle(rawTitle: String): String =
             rawTitle.trim().replace("\n", " ").replace("\r", " ").take(MAX_DECK_TITLE_LENGTH).trim()

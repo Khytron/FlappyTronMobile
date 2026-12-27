@@ -9,10 +9,16 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
- * Manages 26 unique chill biome BGM tracks (with smooth off-UI-thread crossfading)
- * and low-latency overhauled game SFX (SoundPool). Score ding sound has been removed.
+ * Manages 26 unique chill biome BGM tracks with:
+ * - Separate Music & SFX volume levels (0..3 steps)
+ * - Equal-power dual-player overlap looping that completely eliminates Android AAC
+ *   priming/padding gaps and seam dips on EVERY biome track
+ * - Off-UI-thread equal-power biome crossfading
  */
 class SoundController(
     context: Context,
@@ -36,8 +42,11 @@ class SoundController(
     private var currentBiomeIndex: Int = 0
     private var activePlayer: MediaPlayer? = null
     private var fadingOutPlayer: MediaPlayer? = null
+    private var standbyLoopPlayer: MediaPlayer? = null
+    private var standbyBiomeIndex: Int = -1
     private var activeFadeFactor: Float = 1.0f
     private var fadingOutFactor: Float = 0.0f
+    private var isCrossfading: Boolean = false
 
     @Volatile
     private var isAppInForeground = true
@@ -79,6 +88,12 @@ class SoundController(
         audioExecutor.execute {
             startInitialBiome(0)
         }
+        audioExecutor.scheduleWithFixedDelay(
+            { monitorSeamlessLoop() },
+            LOOP_MONITOR_MS,
+            LOOP_MONITOR_MS,
+            TimeUnit.MILLISECONDS,
+        )
     }
 
     private fun bgmVolume(fadeFactor: Float): Float =
@@ -88,7 +103,7 @@ class SoundController(
         if (released) return
         val clamped = biomeIndex.coerceIn(0, BIOME_BGM_RES_IDS.lastIndex)
         currentBiomeIndex = clamped
-        val player = createLoopingPlayer(BIOME_BGM_RES_IDS[clamped]) ?: return
+        val player = createPlayer(BIOME_BGM_RES_IDS[clamped]) ?: return
         activeFadeFactor = 1.0f
         safeSetVolume(player, bgmVolume(1.0f))
         activePlayer = player
@@ -97,45 +112,98 @@ class SoundController(
         }
     }
 
+    private fun monitorSeamlessLoop() {
+        if (released || !isAppInForeground || musicVolumeLevel <= 0f || isCrossfading) return
+        val player = activePlayer ?: return
+        val biomeIdx = currentBiomeIndex.coerceIn(0, BIOME_LOOP_MS.lastIndex)
+        val loopMs = BIOME_LOOP_MS[biomeIdx]
+        val pos = safeCurrentPosition(player)
+        if (pos < 0) return
+
+        // Pre-prepare next loop instance ~1.8s ahead so handoff starts with zero decode delay
+        if (pos >= loopMs - LOOP_PRELOAD_LEAD_MS &&
+            (standbyLoopPlayer == null || standbyBiomeIndex != biomeIdx)
+        ) {
+            releasePlayer(standbyLoopPlayer)
+            standbyLoopPlayer = createPlayer(BIOME_BGM_RES_IDS[biomeIdx])
+            standbyBiomeIndex = biomeIdx
+        }
+
+        // Trigger 450ms equal-power overlap crossfade into the pre-buffered next loop
+        if (pos >= loopMs - LOOP_TRIGGER_LEAD_MS) {
+            val next = if (standbyBiomeIndex == biomeIdx && standbyLoopPlayer != null) {
+                val p = standbyLoopPlayer
+                standbyLoopPlayer = null
+                standbyBiomeIndex = -1
+                p
+            } else {
+                createPlayer(BIOME_BGM_RES_IDS[biomeIdx])
+            } ?: return
+
+            startEqualPowerCrossfade(
+                incoming = next,
+                steps = LOOP_CROSSFADE_STEPS,
+                stepMs = LOOP_CROSSFADE_STEP_MS,
+            )
+        }
+    }
+
     fun setBiome(biomeIndex: Int) {
         val clamped = biomeIndex.coerceIn(0, BIOME_BGM_RES_IDS.lastIndex)
         if (released || clamped == currentBiomeIndex) return
-        val gen = transitionGen.incrementAndGet()
         currentBiomeIndex = clamped
+        val gen = transitionGen.incrementAndGet()
 
         audioExecutor.execute {
             if (released || gen != transitionGen.get()) return@execute
 
-            // Clean up any stale fading-out player immediately
-            releasePlayer(fadingOutPlayer)
-            fadingOutPlayer = activePlayer
-            fadingOutFactor = activeFadeFactor
+            releasePlayer(standbyLoopPlayer)
+            standbyLoopPlayer = null
+            standbyBiomeIndex = -1
 
-            val nextPlayer = createLoopingPlayer(BIOME_BGM_RES_IDS[clamped])
-            if (nextPlayer == null) {
-                activePlayer = null
-                return@execute
-            }
-
-            activeFadeFactor = 0.0f
-            safeSetVolume(nextPlayer, 0f)
-            activePlayer = nextPlayer
-            if (isAppInForeground && musicVolumeLevel > 0f) {
-                safeStart(nextPlayer)
-            }
-
-            scheduleCrossfadeStep(gen, step = 1)
+            val nextPlayer = createPlayer(BIOME_BGM_RES_IDS[clamped]) ?: return@execute
+            startEqualPowerCrossfade(
+                incoming = nextPlayer,
+                steps = BIOME_CROSSFADE_STEPS,
+                stepMs = BIOME_CROSSFADE_STEP_MS,
+                forcedGen = gen,
+            )
         }
     }
 
-    private fun scheduleCrossfadeStep(gen: Int, step: Int) {
+    private fun startEqualPowerCrossfade(
+        incoming: MediaPlayer,
+        steps: Int,
+        stepMs: Long,
+        forcedGen: Int? = null,
+    ) {
+        val gen = forcedGen ?: transitionGen.incrementAndGet()
+        isCrossfading = true
+
+        releasePlayer(fadingOutPlayer)
+        fadingOutPlayer = activePlayer
+        fadingOutFactor = activeFadeFactor
+
+        activeFadeFactor = 0.0f
+        safeSetVolume(incoming, 0f)
+        activePlayer = incoming
+        if (isAppInForeground && musicVolumeLevel > 0f) {
+            safeStart(incoming)
+        }
+
+        scheduleCrossfadeStep(gen, step = 1, totalSteps = steps, stepMs = stepMs)
+    }
+
+    private fun scheduleCrossfadeStep(gen: Int, step: Int, totalSteps: Int, stepMs: Long) {
         if (released || gen != transitionGen.get()) return
         audioExecutor.schedule({
             if (released || gen != transitionGen.get()) return@schedule
 
-            val progress = (step.toFloat() / CROSSFADE_STEPS.toFloat()).coerceIn(0f, 1f)
-            activeFadeFactor = progress
-            fadingOutFactor = 1.0f - progress
+            val progress = (step.toFloat() / totalSteps.toFloat()).coerceIn(0f, 1f)
+            // Equal-power curves keep perceived volume 100% constant across every loop & biome transition
+            val theta = progress * (PI.toFloat() * 0.5f)
+            activeFadeFactor = sin(theta)
+            fadingOutFactor = cos(theta)
 
             activePlayer?.let { p ->
                 safeSetVolume(p, bgmVolume(activeFadeFactor))
@@ -147,21 +215,22 @@ class SoundController(
                 safeSetVolume(old, bgmVolume(fadingOutFactor))
             }
 
-            if (step >= CROSSFADE_STEPS) {
+            if (step >= totalSteps) {
                 releasePlayer(fadingOutPlayer)
                 fadingOutPlayer = null
                 fadingOutFactor = 0.0f
                 activeFadeFactor = 1.0f
+                isCrossfading = false
             } else {
-                scheduleCrossfadeStep(gen, step + 1)
+                scheduleCrossfadeStep(gen, step + 1, totalSteps, stepMs)
             }
-        }, CROSSFADE_STEP_MS, TimeUnit.MILLISECONDS)
+        }, stepMs, TimeUnit.MILLISECONDS)
     }
 
-    private fun createLoopingPlayer(resId: Int): MediaPlayer? {
+    private fun createPlayer(resId: Int): MediaPlayer? {
         return try {
             MediaPlayer.create(appContext, resId)?.apply {
-                isLooping = true
+                isLooping = true // Safety fallback; normal loops hand off early via dual-player crossfade
             }
         } catch (_: Exception) {
             null
@@ -247,6 +316,9 @@ class SoundController(
             activePlayer = null
             releasePlayer(fadingOutPlayer)
             fadingOutPlayer = null
+            releasePlayer(standbyLoopPlayer)
+            standbyLoopPlayer = null
+            standbyBiomeIndex = -1
         }
         audioExecutor.shutdown()
     }
@@ -283,6 +355,12 @@ class SoundController(
         false
     }
 
+    private fun safeCurrentPosition(player: MediaPlayer): Int = try {
+        player.currentPosition
+    } catch (_: IllegalStateException) {
+        -1
+    }
+
     private fun safeSetVolume(player: MediaPlayer, vol: Float) {
         try {
             player.setVolume(vol, vol)
@@ -291,12 +369,19 @@ class SoundController(
     }
 
     companion object {
-        // Exact volume levels from volumeScript.cs: Mute, Low, Medium, High
+        // Exact volume levels: Mute, Low, Medium, High
         private val VOLUME_LEVELS = floatArrayOf(0.0f, 0.33f, 0.66f, 1.0f)
         // Gentle BGM mix ceiling so music stays chill and never distracts from gameplay/SFX
         private const val BGM_VOLUME_SCALE = 0.55f
-        private const val CROSSFADE_STEPS = 14
-        private const val CROSSFADE_STEP_MS = 100L
+
+        private const val LOOP_MONITOR_MS = 120L
+        private const val LOOP_PRELOAD_LEAD_MS = 1800
+        private const val LOOP_TRIGGER_LEAD_MS = 300
+        private const val LOOP_CROSSFADE_STEPS = 10
+        private const val LOOP_CROSSFADE_STEP_MS = 45L
+
+        private const val BIOME_CROSSFADE_STEPS = 14
+        private const val BIOME_CROSSFADE_STEP_MS = 100L
 
         private val BIOME_BGM_RES_IDS = intArrayOf(
             R.raw.bgm_biome_0,
@@ -325,6 +410,14 @@ class SoundController(
             R.raw.bgm_biome_23,
             R.raw.bgm_biome_24,
             R.raw.bgm_biome_25,
+        )
+
+        // Exact loop body length in ms for each biome track (each .m4a includes a +1400ms continuation tail)
+        private val BIOME_LOOP_MS = intArrayOf(
+            21818, 13333, 14545, 15000, 14118, 13714, 14545, 13333,
+            12308, 15484, 11707, 15000, 8571, 11707, 10909, 14118,
+            15000, 13714, 14118, 11429, 13333, 14545, 12973, 12308,
+            16000, 20571,
         )
     }
 }

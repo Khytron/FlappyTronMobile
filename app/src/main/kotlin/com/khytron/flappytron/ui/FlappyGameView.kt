@@ -165,6 +165,26 @@ class FlappyGameView(
     private var currentFrameNanos = 0L
     private var ambientClockSeconds = 0f
 
+    // Zero-allocation Bird Juice state (velocity tilt, feather/impact particles, micro screen shake)
+    private class JuiceParticle {
+        var x = 0f
+        var y = 0f
+        var vx = 0f
+        var vy = 0f
+        var age = 1f
+        var maxAge = 0.35f
+        var sizePx = 7f
+        var colorRgb = 0xFFFFFF
+        val active: Boolean get() = age < maxAge
+    }
+
+    private val juiceParticles = Array(24) { JuiceParticle() }
+    private var juiceCursor = 0
+    private var birdTiltDeg = 0f
+    private var shakeTimer = 0f
+    private var lastFlapEventId = engine.flapEventId
+    private var lastHitEventId = engine.hitEventId
+
     init {
         val res = context.resources
         val opts = BitmapFactory.Options().apply { inScaled = false }
@@ -241,10 +261,12 @@ class FlappyGameView(
         if (!frameCallbackPosted) return
         if (lastFrameNanos != 0L) {
             val dt = (frameTimeNanos - lastFrameNanos) * 1e-9f
+            val clampedDt = dt.coerceIn(0f, 0.033f)
             if (engine.phase == GamePhase.MENU || engine.phase == GamePhase.PLAYING) {
-                ambientClockSeconds += dt.coerceIn(0f, 0.033f)
+                ambientClockSeconds += clampedDt
             }
             engine.update(dt)
+            updateBirdJuice(clampedDt)
         }
         lastFrameNanos = frameTimeNanos
         currentFrameNanos = frameTimeNanos
@@ -332,6 +354,17 @@ class FlappyGameView(
         val nextBiome = if (nextIdx != curIdx) getOrLoadBiome(nextIdx) else curBiome
         val blendAlpha = (blend * 255f).roundToInt().coerceIn(0, 255)
         val isBlending = blendAlpha > 0 && curIdx != nextIdx
+
+        // Apply damped micro screen-shake on collision impact
+        val isShaking = shakeTimer > 0f
+        if (isShaking) {
+            val ratio = (shakeTimer / SHAKE_DURATION).coerceIn(0f, 1f)
+            val amp = 11f * ratio
+            val sx = sin(ambientClockSeconds * 95f + shakeTimer * 180f) * amp
+            val sy = sin(ambientClockSeconds * 118f + shakeTimer * 145f) * amp * 0.7f
+            canvas.save()
+            canvas.translate(sx, sy)
+        }
 
         // 1. Sky fill
         val skyColor = if (isBlending) {
@@ -468,7 +501,10 @@ class FlappyGameView(
             gx += groundPixelW
         }
 
-        // 5. Bird sprite
+        // 4b. Zero-allocation feather puffs & collision spark particles
+        drawJuiceParticles(canvas, centerX, centerY, ppu)
+
+        // 5. Bird sprite (with smooth velocity-based pitch tilt)
         val birdCenterX = centerX + engine.birdX * ppu
         val birdCenterY = centerY - engine.birdY * ppu
         val birdScale = engine.effectiveBirdScale
@@ -491,8 +527,15 @@ class FlappyGameView(
         }
         val frame = birdFrames[engine.wingFrameIndex.coerceIn(0, birdFrames.lastIndex)]
         dstRect.set(birdLeft, birdTop, birdLeft + birdW, birdTop + birdH)
+        canvas.save()
+        canvas.rotate(birdTiltDeg, birdCenterX, birdCenterY)
         canvas.drawBitmap(frame, null, dstRect, spritePaint)
+        canvas.restore()
         spritePaint.alpha = 255
+
+        if (isShaking) {
+            canvas.restore()
+        }
 
         // Subtle cyan time-warp border pulse during BULLET TIME (SLOW_MOTION)
         if (engine.activeModifier == GameModifier.SLOW_MOTION) {
@@ -686,5 +729,104 @@ class FlappyGameView(
         val g = (g1 + (g2 - g1) * t).roundToInt()
         val b = (b1 + (b2 - b1) * t).roundToInt()
         return Color.rgb(r, g, b)
+    }
+
+    private fun updateBirdJuice(dt: Float) {
+        // Detect new flap -> spawn 5 soft feather/air-puff pixels behind bird
+        if (engine.flapEventId != lastFlapEventId) {
+            lastFlapEventId = engine.flapEventId
+            for (i in 0 until 5) {
+                val p = nextJuiceParticle()
+                p.x = engine.birdX - 0.18f - (i % 3) * 0.08f
+                p.y = engine.birdY - 0.06f + (i - 2) * 0.045f
+                p.vx = -1.6f - (i % 3) * 0.55f
+                p.vy = -0.8f - (i % 2) * 0.7f
+                p.age = 0f
+                p.maxAge = 0.28f + (i % 3) * 0.05f
+                p.sizePx = if (i % 2 == 0) 7f else 5f
+                p.colorRgb = when (i % 3) {
+                    0 -> 0xFFFFFF
+                    1 -> 0xFFF4CE
+                    else -> 0xFFD966
+                }
+            }
+        }
+
+        // Detect new hit -> micro screen-shake + 12 radial impact sparks/dust
+        if (engine.hitEventId != lastHitEventId) {
+            lastHitEventId = engine.hitEventId
+            shakeTimer = SHAKE_DURATION
+            for (i in 0 until 12) {
+                val angle = (i * 0.5236f) + 0.18f // ~30 deg radial spread
+                val speed = 1.9f + (i % 3) * 0.9f
+                val p = nextJuiceParticle()
+                p.x = engine.birdX
+                p.y = engine.birdY
+                p.vx = kotlin.math.cos(angle) * speed
+                p.vy = sin(angle) * speed
+                p.age = 0f
+                p.maxAge = 0.36f + (i % 3) * 0.06f
+                p.sizePx = if (i % 3 == 0) 9f else 6f
+                p.colorRgb = when (i % 3) {
+                    0 -> 0xFFFFFF
+                    1 -> 0xFFD447
+                    else -> 0xFF784F
+                }
+            }
+        }
+
+        // Smooth velocity-based pitch rotation (tilts up on flap, dives nose-down on fall)
+        val targetTilt = when (engine.phase) {
+            GamePhase.MENU,
+            GamePhase.COUNTDOWN -> 0f
+
+            else -> {
+                val vy = engine.birdVelocityY
+                when {
+                    vy >= 0f -> (-24f * (vy / 5f).coerceIn(0.35f, 1.0f))
+                    vy > -1.2f -> (vy / -1.2f) * 8f
+                    else -> ((vy + 1.2f) / -6.5f).coerceIn(0f, 1f) * 62f + 8f
+                }
+            }
+        }
+        val lerpRate = if (targetTilt < birdTiltDeg) 18f else 9f
+        birdTiltDeg += (targetTilt - birdTiltDeg) * (dt * lerpRate).coerceAtMost(1f)
+
+        if (shakeTimer > 0f) {
+            shakeTimer = (shakeTimer - dt).coerceAtLeast(0f)
+        }
+
+        for (i in juiceParticles.indices) {
+            val p = juiceParticles[i]
+            if (!p.active) continue
+            p.age += dt
+            p.x += p.vx * dt
+            p.y += p.vy * dt
+            p.vy -= 3.2f * dt
+        }
+    }
+
+    private fun nextJuiceParticle(): JuiceParticle {
+        val p = juiceParticles[juiceCursor]
+        juiceCursor = (juiceCursor + 1) % juiceParticles.size
+        return p
+    }
+
+    private fun drawJuiceParticles(canvas: Canvas, centerX: Float, centerY: Float, ppu: Float) {
+        for (i in juiceParticles.indices) {
+            val p = juiceParticles[i]
+            if (!p.active) continue
+            val life = 1f - (p.age / p.maxAge).coerceIn(0f, 1f)
+            val alpha = (life * 235f).roundToInt().coerceIn(0, 255)
+            val px = centerX + p.x * ppu
+            val py = centerY - p.y * ppu
+            val hs = p.sizePx * 0.5f * (0.55f + 0.45f * life)
+            solidPaint.color = (alpha shl 24) or p.colorRgb
+            canvas.drawRect(px - hs, py - hs, px + hs, py + hs, solidPaint)
+        }
+    }
+
+    companion object {
+        private const val SHAKE_DURATION = 0.22f
     }
 }

@@ -190,6 +190,10 @@ class FlappyGameEngine(
         private set
     var wingFrameIndex: Int = 0
         private set
+    var flapEventId: Long = 0L
+        private set
+    var hitEventId: Long = 0L
+        private set
     private var wingAnimTimer: Float = 0f
 
     // Scoring & progression
@@ -451,6 +455,9 @@ class FlappyGameEngine(
         birdX = targetPlayingBirdX()
         birdY = 0f
         birdVelocityY = if (withInitialFlap) effectiveFlapVelocity else 0f
+        if (withInitialFlap) {
+            flapEventId++
+        }
         immune = false
         immuneTimer = 0f
         lastRevealedAnswer = ""
@@ -464,6 +471,7 @@ class FlappyGameEngine(
     fun flap() {
         if (phase != GamePhase.PLAYING) return
         birdVelocityY = effectiveFlapVelocity
+        flapEventId++
         onEvent(GameEvent.Flap)
     }
 
@@ -927,6 +935,7 @@ class FlappyGameEngine(
     }
 
     private fun triggerCollision() {
+        hitEventId++
         onEvent(GameEvent.Hit)
         currentQuestion = drawNextRunQuestion()
         isCurrentQuestionHintUnlocked = false

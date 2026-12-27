@@ -1,5 +1,9 @@
 package com.khytron.flappytron.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -84,6 +89,8 @@ internal fun PixelFlashcardsIconButton(
 private enum class FlashcardScreenMode {
     DECK_LIST,
     CREATE_DECK,
+    IMPORT_DECK,
+    SHARE_DECK,
     DECK_DETAIL,
     EDIT_QUESTION,
 }
@@ -106,6 +113,13 @@ internal fun FlashcardsOverlay(
 
     // Delete-deck inline confirm state
     var pendingDeleteDeckId by remember { mutableStateOf<String?>(null) }
+
+    // Import / Share deck code state
+    var importCodeText by remember { mutableStateOf("") }
+    var importError by remember { mutableStateOf<String?>(null) }
+    var shareCodeText by remember { mutableStateOf("") }
+    var shareCopied by remember { mutableStateOf(false) }
+    val context = LocalContext.current
 
     // Deck-detail state
     var searchQuery by remember { mutableStateOf("") }
@@ -182,7 +196,78 @@ internal fun FlashcardsOverlay(
                                 mode = FlashcardScreenMode.CREATE_DECK
                             }
                         },
+                        onImportClick = {
+                            if (customCount < FlashcardRepository.MAX_CUSTOM_DECKS) {
+                                importCodeText = ""
+                                importError = null
+                                mode = FlashcardScreenMode.IMPORT_DECK
+                            }
+                        },
                         onClose = onClose,
+                    )
+                }
+
+                FlashcardScreenMode.IMPORT_DECK -> {
+                    ImportDeckContent(
+                        codeText = importCodeText,
+                        errorMessage = importError,
+                        pixelFont = pixelFont,
+                        onCodeChange = {
+                            importCodeText = it
+                            importError = null
+                        },
+                        onPaste = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            val clipText = clipboard?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                            if (clipText.isNotBlank()) {
+                                importCodeText = clipText.trim()
+                                importError = null
+                            } else {
+                                importError = "Clipboard is empty."
+                            }
+                        },
+                        onCancel = {
+                            mode = FlashcardScreenMode.DECK_LIST
+                        },
+                        onImport = {
+                            repository.importDeckCode(importCodeText)
+                                .onSuccess { imported ->
+                                    refreshState(notifyGame = false)
+                                    selectedDeckId = imported.id
+                                    searchQuery = ""
+                                    expandedCardIndices = emptySet()
+                                    pendingDeleteQuestionIdx = null
+                                    mode = FlashcardScreenMode.DECK_DETAIL
+                                }
+                                .onFailure { err ->
+                                    importError = err.message ?: "Could not import deck."
+                                }
+                        },
+                    )
+                }
+
+                FlashcardScreenMode.SHARE_DECK -> {
+                    ShareDeckContent(
+                        deckTitle = selectedDeck?.title ?: "Custom Deck",
+                        shareCode = shareCodeText,
+                        copied = shareCopied,
+                        pixelFont = pixelFont,
+                        onCopy = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            clipboard?.setPrimaryClip(ClipData.newPlainText("FlappyTron Deck Code", shareCodeText))
+                            shareCopied = true
+                        },
+                        onSend = {
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, "FlappyTron Deck: ${selectedDeck?.title.orEmpty()}")
+                                putExtra(Intent.EXTRA_TEXT, shareCodeText)
+                            }
+                            context.startActivity(Intent.createChooser(sendIntent, "Share Flashcard Deck"))
+                        },
+                        onBack = {
+                            mode = FlashcardScreenMode.DECK_DETAIL
+                        },
                     )
                 }
 
@@ -246,6 +331,14 @@ internal fun FlashcardsOverlay(
                                 qHint = ""
                                 qError = null
                                 mode = FlashcardScreenMode.EDIT_QUESTION
+                            },
+                            onShareDeck = {
+                                repository.exportDeckCode(selectedDeck.id)
+                                    .onSuccess { code ->
+                                        shareCodeText = code
+                                        shareCopied = false
+                                        mode = FlashcardScreenMode.SHARE_DECK
+                                    }
                             },
                             onEditQuestion = { idx, question ->
                                 editingQuestionIndex = idx
@@ -347,6 +440,7 @@ private fun DeckListContent(
     onConfirmDeleteDeck: (String) -> Unit,
     onCancelDeleteDeck: () -> Unit,
     onNewCardClick: () -> Unit,
+    onImportClick: () -> Unit,
     onClose: () -> Unit,
 ) {
     Box(
@@ -410,10 +504,10 @@ private fun DeckListContent(
     val atLimit = customCount >= FlashcardRepository.MAX_CUSTOM_DECKS
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         RetroAccentButton(
-            label = if (atLimit) "MAX 10/10" else "+ NEW CARD",
+            label = if (atLimit) "MAX 10/10" else "+ NEW",
             pixelFont = pixelFont,
             backgroundColor = if (atLimit) PanelBevelBottom else ArcadeAmber,
             textColor = if (atLimit) FlappyDarkText else Color.White,
@@ -421,11 +515,19 @@ private fun DeckListContent(
             modifier = Modifier.weight(1f),
         )
         RetroAccentButton(
+            label = "IMPORT",
+            pixelFont = pixelFont,
+            backgroundColor = if (atLimit) PanelBevelBottom else ArcadePurple,
+            textColor = if (atLimit) FlappyDarkText else Color.White,
+            onClick = onImportClick,
+            modifier = Modifier.weight(0.95f),
+        )
+        RetroAccentButton(
             label = "CLOSE",
             pixelFont = pixelFont,
             backgroundColor = ArcadeGreen,
             onClick = onClose,
-            modifier = Modifier.weight(0.78f),
+            modifier = Modifier.weight(0.88f),
         )
     }
 }
@@ -635,6 +737,7 @@ private fun DeckDetailContent(
     onToggleCard: (Int) -> Unit,
     onActivate: () -> Unit,
     onAddQuestion: () -> Unit,
+    onShareDeck: () -> Unit,
     onEditQuestion: (Int, QuizQuestion) -> Unit,
     onRequestDeleteQuestion: (Int) -> Unit,
     onConfirmDeleteQuestion: (Int) -> Unit,
@@ -660,6 +763,14 @@ private fun DeckDetailContent(
                 color = Color.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (!deck.isDefault && deck.questions.isNotEmpty()) {
+            SmallActionChip(
+                label = "SHARE",
+                bgColor = ArcadePurple,
+                pixelFont = pixelFont,
+                onClick = onShareDeck,
             )
         }
         SmallActionChip(
@@ -1177,6 +1288,179 @@ private fun SmallActionChip(
             fontFamily = pixelFont,
             fontSize = 12.sp,
             color = textColor,
+        )
+    }
+}
+
+@Composable
+private fun ImportDeckContent(
+    codeText: String,
+    errorMessage: String?,
+    pixelFont: FontFamily,
+    onCodeChange: (String) -> Unit,
+    onPaste: () -> Unit,
+    onCancel: () -> Unit,
+    onImport: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .background(ArcadePurple, RoundedCornerShape(4.dp))
+            .border(2.dp, PanelBorder, RoundedCornerShape(4.dp))
+            .padding(horizontal = 16.dp, vertical = 5.dp),
+    ) {
+        Text(
+            text = "IMPORT DECK CODE",
+            fontFamily = pixelFont,
+            fontSize = 20.sp,
+            color = Color.White,
+        )
+    }
+
+    Spacer(modifier = Modifier.height(10.dp))
+
+    Text(
+        text = "Paste a friend's ${FlashcardRepository.SHARE_CODE_PREFIX}... code below to add their flashcard deck.",
+        fontFamily = FontFamily.Monospace,
+        fontSize = 12.sp,
+        color = FlappyDarkText,
+        textAlign = TextAlign.Center,
+    )
+
+    Spacer(modifier = Modifier.height(10.dp))
+
+    RetroInputBox(
+        value = codeText,
+        onValueChange = onCodeChange,
+        placeholder = "FTDECK1:...",
+        singleLine = false,
+        maxLines = 4,
+        minHeight = 84.dp,
+        imeAction = ImeAction.Done,
+    )
+
+    if (!errorMessage.isNullOrBlank()) {
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = errorMessage,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            fontSize = 11.sp,
+            color = ArcadeCoral,
+            textAlign = TextAlign.Center,
+        )
+    }
+
+    Spacer(modifier = Modifier.height(12.dp))
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        RetroAccentButton(
+            label = "PASTE",
+            pixelFont = pixelFont,
+            backgroundColor = ArcadeAmber,
+            onClick = onPaste,
+            modifier = Modifier.weight(0.9f),
+        )
+        RetroAccentButton(
+            label = "IMPORT",
+            pixelFont = pixelFont,
+            backgroundColor = ArcadeGreen,
+            onClick = onImport,
+            modifier = Modifier.weight(1f),
+        )
+        RetroAccentButton(
+            label = "BACK",
+            pixelFont = pixelFont,
+            backgroundColor = PanelBevelBottom,
+            textColor = FlappyDarkText,
+            onClick = onCancel,
+            modifier = Modifier.weight(0.8f),
+        )
+    }
+}
+
+@Composable
+private fun ShareDeckContent(
+    deckTitle: String,
+    shareCode: String,
+    copied: Boolean,
+    pixelFont: FontFamily,
+    onCopy: () -> Unit,
+    onSend: () -> Unit,
+    onBack: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .background(ArcadePurple, RoundedCornerShape(4.dp))
+            .border(2.dp, PanelBorder, RoundedCornerShape(4.dp))
+            .padding(horizontal = 16.dp, vertical = 5.dp),
+    ) {
+        Text(
+            text = "SHARE DECK CODE",
+            fontFamily = pixelFont,
+            fontSize = 20.sp,
+            color = Color.White,
+        )
+    }
+
+    Spacer(modifier = Modifier.height(6.dp))
+
+    Text(
+        text = deckTitle,
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.Bold,
+        fontSize = 13.sp,
+        color = FlappyDarkText,
+    )
+
+    Spacer(modifier = Modifier.height(10.dp))
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 84.dp, max = 140.dp)
+            .background(Color.White, RoundedCornerShape(6.dp))
+            .border(2.dp, PanelBorder, RoundedCornerShape(6.dp))
+            .verticalScroll(rememberScrollState())
+            .padding(10.dp),
+    ) {
+        Text(
+            text = shareCode,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 11.sp,
+            color = FlappyDarkText,
+        )
+    }
+
+    Spacer(modifier = Modifier.height(12.dp))
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        RetroAccentButton(
+            label = if (copied) "COPIED!" else "COPY",
+            pixelFont = pixelFont,
+            backgroundColor = if (copied) ArcadeGreen else ArcadeAmber,
+            onClick = onCopy,
+            modifier = Modifier.weight(1f),
+        )
+        RetroAccentButton(
+            label = "SEND",
+            pixelFont = pixelFont,
+            backgroundColor = ArcadePurple,
+            onClick = onSend,
+            modifier = Modifier.weight(0.95f),
+        )
+        RetroAccentButton(
+            label = "BACK",
+            pixelFont = pixelFont,
+            backgroundColor = PanelBevelBottom,
+            textColor = FlappyDarkText,
+            onClick = onBack,
+            modifier = Modifier.weight(0.8f),
         )
     }
 }

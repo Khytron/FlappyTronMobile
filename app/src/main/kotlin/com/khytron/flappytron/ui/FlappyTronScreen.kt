@@ -1637,9 +1637,34 @@ private fun LeaderboardOverlay(
                 )
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             val entries = fetchResult?.entries.orEmpty()
+            val myRankIndex = if (currentPlayerId.isNotBlank()) {
+                entries.indexOfFirst { it.playerId == currentPlayerId }
+            } else {
+                -1
+            }
+            if (myRankIndex >= 0) {
+                val myEntry = entries[myRankIndex]
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(SelfHighlightRow, RoundedCornerShape(4.dp))
+                        .border(1.5.dp, ArcadeAmber, RoundedCornerShape(4.dp))
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "YOUR RANK: #${myRankIndex + 1}  •  BEST ${myEntry.score}",
+                        fontFamily = pixelFont,
+                        fontSize = 14.sp,
+                        color = FlappyDarkText,
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
