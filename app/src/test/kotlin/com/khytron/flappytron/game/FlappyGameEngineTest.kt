@@ -303,4 +303,49 @@ class FlappyGameEngineTest {
 
         assertEquals(totalQuestions, seenPrompts.size)
     }
+
+    @Test
+    fun modifierShuffleBagCyclesAllFifteenModesWithoutRepeatsBeforeRefilling() {
+        val bagSize = FlappyGameEngine.PLAYABLE_MODIFIERS.size
+        assertEquals(15, bagSize)
+
+        val engine = FlappyGameEngine(random = Random(99))
+        engine.startGame(withInitialFlap = false)
+
+        val firstBag = mutableListOf<GameModifier>()
+        for (i in 1..bagSize) {
+            autopilotToPipes(engine, i * FlappyGameEngine.PIPES_PER_MODIFIER)
+            assertEquals(i * FlappyGameEngine.PIPES_PER_MODIFIER, engine.pipesCleared)
+            assertTrue("Expected warning active at pipe ${engine.pipesCleared}", engine.isWarningActive)
+            firstBag += engine.pendingModifier
+        }
+
+        assertEquals(bagSize, firstBag.toSet().size)
+        assertEquals(FlappyGameEngine.PLAYABLE_MODIFIERS.toSet(), firstBag.toSet())
+
+        // 16th trigger refills the bag and must not immediately repeat the 15th mode
+        autopilotToPipes(engine, (bagSize + 1) * FlappyGameEngine.PIPES_PER_MODIFIER)
+        val refillFirst = engine.pendingModifier
+        assertTrue(refillFirst in FlappyGameEngine.PLAYABLE_MODIFIERS)
+        assertNotEquals(firstBag.last(), refillFirst)
+
+        // Verify shuffle bag persists across runs (startGame resets run, not bag)
+        val persistEngine = FlappyGameEngine(random = Random(2026))
+        val crossRunModes = mutableListOf<GameModifier>()
+
+        persistEngine.startGame(withInitialFlap = false)
+        for (i in 1..5) {
+            autopilotToPipes(persistEngine, i * FlappyGameEngine.PIPES_PER_MODIFIER)
+            crossRunModes += persistEngine.pendingModifier
+        }
+
+        persistEngine.startGame(withInitialFlap = false)
+        for (i in 1..10) {
+            autopilotToPipes(persistEngine, i * FlappyGameEngine.PIPES_PER_MODIFIER)
+            crossRunModes += persistEngine.pendingModifier
+        }
+
+        assertEquals(bagSize, crossRunModes.size)
+        assertEquals(FlappyGameEngine.PLAYABLE_MODIFIERS.toSet(), crossRunModes.toSet())
+    }
 }

@@ -250,6 +250,7 @@ class FlappyGameEngine(
     var modifierWarningTimer: Float = 0f
         private set
     private var pendingModifierDuration: Int = 0
+    private val modifierBag = mutableListOf<GameModifier>()
     private var lastModifier: GameModifier = GameModifier.NONE
     private var modifierEndPipes: Int = 0
     val isWarningActive: Boolean
@@ -414,7 +415,6 @@ class FlappyGameEngine(
         pendingModifier = GameModifier.NONE
         modifierWarningTimer = 0f
         pendingModifierDuration = 0
-        lastModifier = GameModifier.NONE
         modifierEndPipes = 0
         modeClockSeconds = 0f
         staircaseY = 0f
@@ -690,10 +690,9 @@ class FlappyGameEngine(
             }
         }
 
-        // 3. Trigger a 1.1s flashing warning before activating a random mode every 15 pipes
+        // 3. Trigger a 1.1s flashing warning before activating a random mode every 15 pipes (shuffle bag)
         if (totalPipes % PIPES_PER_MODIFIER == 0) {
-            val candidates = PLAYABLE_MODIFIERS.filter { it != lastModifier }
-            val chosen = candidates[random.nextInt(candidates.size)]
+            val chosen = drawNextModifier()
             val durationPipes = random.nextInt(
                 MODIFIER_MIN_DURATION_PIPES,
                 MODIFIER_MAX_DURATION_PIPES + 1,
@@ -709,6 +708,22 @@ class FlappyGameEngine(
         if (speedIncreased) {
             showStatusBanner("SPEED UP!")
         }
+    }
+
+    private fun drawNextModifier(): GameModifier {
+        if (modifierBag.isEmpty()) {
+            modifierBag.addAll(PLAYABLE_MODIFIERS)
+            modifierBag.shuffle(random)
+            if (lastModifier != GameModifier.NONE &&
+                modifierBag.size > 1 &&
+                modifierBag.last() == lastModifier
+            ) {
+                val tmp = modifierBag[0]
+                modifierBag[0] = modifierBag[modifierBag.lastIndex]
+                modifierBag[modifierBag.lastIndex] = tmp
+            }
+        }
+        return modifierBag.removeAt(modifierBag.lastIndex)
     }
 
     private fun spawnPipe() {
