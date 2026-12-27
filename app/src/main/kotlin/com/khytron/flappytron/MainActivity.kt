@@ -61,7 +61,12 @@ class MainActivity : ComponentActivity() {
             initialHighScore = preferences.highScore,
             onEvent = ::handleGameEvent,
         )
-        gameEngine.setHardMode(preferences.hardModeEnabled)
+        val effectiveHardMode = preferences.hardModeEnabled &&
+            preferences.highScore >= FlappyGameEngine.HARD_MODE_UNLOCK_PB
+        if (preferences.hardModeEnabled && !effectiveHardMode) {
+            preferences.hardModeEnabled = false
+        }
+        gameEngine.setHardMode(effectiveHardMode)
         val initialActiveDeck = flashcardRepository.getActiveDeck()
         gameEngine.setQuizQuestions(
             questions = initialActiveDeck.questions,
@@ -71,7 +76,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             var sfxVolumeStateIndex by remember { mutableIntStateOf(soundController.sfxVolumeStateIndex) }
             var musicVolumeStateIndex by remember { mutableIntStateOf(soundController.musicVolumeStateIndex) }
-            var hardModeEnabled by remember { mutableStateOf(preferences.hardModeEnabled) }
+            var hardModeEnabled by remember { mutableStateOf(effectiveHardMode) }
             var lastUploadedLeaderboardScore by remember { mutableIntStateOf(preferences.lastUploadedLeaderboardScore) }
             val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -113,9 +118,10 @@ class MainActivity : ComponentActivity() {
                 flashcardRepository = flashcardRepository,
                 onToggleHardMode = {
                     val next = !hardModeEnabled
-                    hardModeEnabled = next
-                    preferences.hardModeEnabled = next
-                    gameEngine.setHardMode(next)
+                    if (gameEngine.setHardMode(next)) {
+                        hardModeEnabled = next
+                        preferences.hardModeEnabled = next
+                    }
                 },
                 onUploadedScoreUpdated = { uploadedScore ->
                     if (uploadedScore > lastUploadedLeaderboardScore) {

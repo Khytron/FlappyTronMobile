@@ -126,7 +126,8 @@ class FlappyGameEngine(
 
         const val MAX_HINTS_PER_RUN = 3
 
-        // Optional Hard Mode tuning
+        // Optional Hard Mode tuning (unlocked at PB 100+)
+        const val HARD_MODE_UNLOCK_PB = 100
         const val HARD_START_SPEED_MULTIPLIER = 1.2f
         const val HARD_MAX_SPEED_MULTIPLIER = 2.0f
         const val HARD_PIPES_PER_SPEED_BUFF = 8
@@ -210,6 +211,8 @@ class FlappyGameEngine(
         private set
     var hardMode: Boolean = false
         private set
+    val isHardModeUnlocked: Boolean
+        get() = highScore >= HARD_MODE_UNLOCK_PB
     val currentStartSpeedMultiplier: Float
         get() = if (hardMode) HARD_START_SPEED_MULTIPLIER else 1.0f
     val currentMaxSpeedMultiplier: Float
@@ -217,12 +220,17 @@ class FlappyGameEngine(
     val currentMaxHintsPerRun: Int
         get() = if (hardMode) HARD_MAX_HINTS_PER_RUN else MAX_HINTS_PER_RUN
 
-    fun setHardMode(enabled: Boolean) {
+    fun setHardMode(enabled: Boolean): Boolean {
+        if (enabled && !isHardModeUnlocked) {
+            hardMode = false
+            return false
+        }
         hardMode = enabled
         if (phase == GamePhase.MENU) {
             speedMultiplier = currentStartSpeedMultiplier
             hintsRemaining = currentMaxHintsPerRun
         }
+        return true
     }
     private var wingAnimTimer: Float = 0f
 

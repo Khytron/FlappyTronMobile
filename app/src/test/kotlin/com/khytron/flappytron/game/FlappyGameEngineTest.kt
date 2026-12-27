@@ -485,8 +485,8 @@ class FlappyGameEngineTest {
 
     @Test
     fun hardModeRulesApplyFasterSpeedTighterGapAndOneHintAndGroundHitIncrements() {
-        val engine = FlappyGameEngine(random = Random(33))
-        engine.setHardMode(true)
+        val engine = FlappyGameEngine(initialHighScore = 100, random = Random(33))
+        assertTrue(engine.setHardMode(true))
         assertTrue(engine.hardMode)
         assertEquals(FlappyGameEngine.HARD_START_SPEED_MULTIPLIER, engine.speedMultiplier, 0.001f)
         assertEquals(FlappyGameEngine.HARD_MAX_SPEED_MULTIPLIER, engine.currentMaxSpeedMultiplier, 0.001f)
@@ -518,5 +518,18 @@ class FlappyGameEngineTest {
         }
         assertEquals(GamePhase.QUIZ, engine.phase)
         assertEquals(beforeGroundHit + 1, engine.groundHitEventId)
+    }
+
+    @Test
+    fun hardModeRemainsLockedUntilPersonalBestReachesOneHundred() {
+        val lockedEngine = FlappyGameEngine(initialHighScore = 99, random = Random(44))
+        assertFalse(lockedEngine.isHardModeUnlocked)
+        assertFalse(lockedEngine.setHardMode(true))
+        assertFalse(lockedEngine.hardMode)
+
+        val unlockedEngine = FlappyGameEngine(initialHighScore = 100, random = Random(44))
+        assertTrue(unlockedEngine.isHardModeUnlocked)
+        assertTrue(unlockedEngine.setHardMode(true))
+        assertTrue(unlockedEngine.hardMode)
     }
 }

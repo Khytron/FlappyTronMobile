@@ -200,9 +200,11 @@ fun FlappyTronScreen(
     var showHintDialog by remember { mutableStateOf(false) }
     var quizInputText by remember { mutableStateOf("") }
 
-    // Global Leaderboard, Flashcards & PB Upload modal states
+    // Global Leaderboard, Flashcards, Hard Mode lock & PB Upload modal states
     var showLeaderboardDialog by remember { mutableStateOf(false) }
     var showFlashcardsDialog by remember { mutableStateOf(false) }
+    var showHardModeLockedDialog by remember { mutableStateOf(false) }
+    val isHardModeUnlocked = observedHighScore >= FlappyGameEngine.HARD_MODE_UNLOCK_PB
     var activeDeckTitle by remember { mutableStateOf(flashcardRepository?.getActiveDeck()?.title ?: "") }
     var activeDeckIsCustom by remember { mutableStateOf(flashcardRepository?.getActiveDeck()?.isDefault == false) }
     var showUploadDialog by remember { mutableStateOf(false) }
@@ -265,7 +267,7 @@ fun FlappyTronScreen(
     }
 
     val safeTopInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout)
-    val anyModalOpen = showLeaderboardDialog || showUploadDialog || showFlashcardsDialog
+    val anyModalOpen = showLeaderboardDialog || showUploadDialog || showFlashcardsDialog || showHardModeLockedDialog
 
     Box(
         modifier = Modifier
@@ -318,13 +320,20 @@ fun FlappyTronScreen(
             highScore = observedHighScore,
             speedMultiplier = observedSpeedMultiplier,
             maxSpeedMultiplier = engine.currentMaxSpeedMultiplier,
-            hardModeEnabled = hardModeEnabled,
+            hardModeEnabled = hardModeEnabled && isHardModeUnlocked,
+            isHardModeUnlocked = isHardModeUnlocked,
             activeModifier = observedModifier,
             musicVolumeStateIndex = musicVolumeStateIndex,
             sfxVolumeStateIndex = sfxVolumeStateIndex,
             pixelFont = pixelFont,
             onExitClick = onExitApp,
-            onToggleHardMode = onToggleHardMode,
+            onToggleHardMode = {
+                if (isHardModeUnlocked) {
+                    onToggleHardMode()
+                } else {
+                    showHardModeLockedDialog = true
+                }
+            },
             onLeaderboardClick = {
                 showLeaderboardDialog = true
                 refreshLeaderboard()
@@ -510,6 +519,15 @@ fun FlappyTronScreen(
                 onClose = { showFlashcardsDialog = false },
             )
         }
+
+        // Hard Mode locked notice modal
+        if (showHardModeLockedDialog) {
+            HardModeLockedOverlay(
+                currentHighScore = observedHighScore,
+                pixelFont = pixelFont,
+                onDismiss = { showHardModeLockedDialog = false },
+            )
+        }
     }
 }
 
@@ -646,6 +664,7 @@ private fun TopHudOverlay(
     speedMultiplier: Float,
     maxSpeedMultiplier: Float,
     hardModeEnabled: Boolean,
+    isHardModeUnlocked: Boolean,
     activeModifier: GameModifier,
     musicVolumeStateIndex: Int,
     sfxVolumeStateIndex: Int,
@@ -839,11 +858,23 @@ private fun TopHudOverlay(
             }
 
             if (phase == GamePhase.MENU) {
+                val bgColor = when {
+                    !isHardModeUnlocked -> Color(0xFFC2BDB3)
+                    hardModeEnabled -> ArcadeCoral
+                    else -> PanelParchment
+                }
+                val borderColor = if (isHardModeUnlocked) PanelBorder else Color(0xFF706A60)
+                val textColor = when {
+                    !isHardModeUnlocked -> Color(0xFF5A554E)
+                    hardModeEnabled -> Color.White
+                    else -> FlappyDarkText
+                }
                 Box(
                     modifier = Modifier
+                        .alpha(if (isHardModeUnlocked) 1f else 0.78f)
                         .clip(RoundedCornerShape(6.dp))
-                        .background(if (hardModeEnabled) ArcadeCoral else PanelParchment)
-                        .border(2.5.dp, PanelBorder, RoundedCornerShape(6.dp))
+                        .background(bgColor)
+                        .border(2.5.dp, borderColor, RoundedCornerShape(6.dp))
                         .clickable(onClick = onToggleHardMode)
                         .padding(horizontal = 9.dp, vertical = 5.dp),
                     contentAlignment = Alignment.Center,
@@ -852,7 +883,7 @@ private fun TopHudOverlay(
                         text = if (hardModeEnabled) "HARD: ON" else "HARD: OFF",
                         fontFamily = pixelFont,
                         fontSize = 12.sp,
-                        color = if (hardModeEnabled) Color.White else FlappyDarkText,
+                        color = textColor,
                     )
                 }
             }
@@ -2382,4 +2413,78 @@ private fun FlappyTronMenuPreview() {
         onCycleSfxVolume = {},
         onExitApp = {},
     )
+}
+
+@Composable
+private fun HardModeLockedOverlay(
+    currentHighScore: Int,
+    pixelFont: FontFamily,
+    onDismiss: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0x99162E32))
+            .navigationBarsPadding(),
+        contentAlignment = Alignment.Center,
+    ) {
+        RetroPixelPanel(
+            modifier = Modifier
+                .padding(horizontal = 28.dp)
+                .widthIn(max = 360.dp)
+                .fillMaxWidth(),
+        ) {
+            Box(
+                modifier = Modifier
+                    .background(Color(0xFF706A60), RoundedCornerShape(4.dp))
+                    .border(2.dp, PanelBorder, RoundedCornerShape(4.dp))
+                    .padding(horizontal = 14.dp, vertical = 5.dp),
+            ) {
+                Text(
+                    text = "HARD MODE LOCKED",
+                    fontFamily = pixelFont,
+                    fontSize = 20.sp,
+                    color = Color.White,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Text(
+                text = "Get a PB of ${FlappyGameEngine.HARD_MODE_UNLOCK_PB} or more to unlock Hard Mode!",
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                lineHeight = 22.sp,
+                color = FlappyDarkText,
+                textAlign = TextAlign.Center,
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Box(
+                modifier = Modifier
+                    .background(PanelInset, RoundedCornerShape(4.dp))
+                    .border(2.dp, PanelBevelBottom, RoundedCornerShape(4.dp))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    text = "CURRENT PB: $currentHighScore / ${FlappyGameEngine.HARD_MODE_UNLOCK_PB}",
+                    fontFamily = pixelFont,
+                    fontSize = 16.sp,
+                    color = ArcadeAmber,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            RetroAccentButton(
+                label = "GOT IT",
+                pixelFont = pixelFont,
+                backgroundColor = ArcadeGreen,
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
 }

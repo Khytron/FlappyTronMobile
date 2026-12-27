@@ -1,6 +1,4 @@
 <resources>
     <string name="app_name">FlappyTron</string>
-    <!-- Paste your free-forever Firebase Realtime Database URL here to enable the global leaderboard, e.g.:
-         https://flappytron-xxxxx-default-rtdb.firebaseio.com -->
-    <string name="firebase_leaderboard_url" translatable="false"></string>
+    <string name="firebase_leaderboard_url" translatable="false">https://flappytron-50ea1-default-rtdb.asia-southeast1.firebasedatabase.app</string>
 </resources>

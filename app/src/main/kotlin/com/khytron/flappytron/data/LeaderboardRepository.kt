@@ -36,8 +36,8 @@ class LeaderboardRepository(
 
     val isCloudConfigured: Boolean
         get() = normalizedBaseUrl.startsWith("https://") &&
-            normalizedBaseUrl.contains("firebaseio.com", ignoreCase = true) ||
-            normalizedBaseUrl.contains("firebasedatabase.app", ignoreCase = true)
+            (normalizedBaseUrl.contains("firebaseio.com", ignoreCase = true) ||
+                normalizedBaseUrl.contains("firebasedatabase.app", ignoreCase = true))
 
     suspend fun fetchTopScores(limit: Int = 50): LeaderboardFetchResult = withContext(Dispatchers.IO) {
         if (!isCloudConfigured) {
