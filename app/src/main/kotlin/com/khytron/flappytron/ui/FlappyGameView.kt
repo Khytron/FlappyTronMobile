@@ -373,10 +373,7 @@ class FlappyGameView(
         for (i in 0 until pipes.size) {
             val pipe = pipes[i]
             val pipeAlpha = if (isGhostMode) {
-                // Shaped wave: stays solid -> fades to 0 -> fully invisible beat -> fades back in
-                val wave = sin(clock * 2.8f + pipe.ghostPhase)
-                val norm = ((wave + 0.35f) / 0.70f).coerceIn(0f, 1f)
-                (norm * 255f).roundToInt()
+                FlappyGameEngine.computeGhostPipeAlpha(clock, pipe.ghostPhase)
             } else {
                 255
             }

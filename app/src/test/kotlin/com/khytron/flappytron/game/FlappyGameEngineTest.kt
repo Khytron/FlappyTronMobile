@@ -246,4 +246,61 @@ class FlappyGameEngineTest {
         engine.update(0.05f)
         assertTrue(engine.birdY != frozenY)
     }
+
+    @Test
+    fun ghostPipeFadesGraduallyOverOneSecondAndStaysInvisibleForPointThreeSeconds() {
+        // Solid hold (0.0s .. 0.8s)
+        assertEquals(255, FlappyGameEngine.computeGhostPipeAlpha(0.0f, 0f))
+        assertEquals(255, FlappyGameEngine.computeGhostPipeAlpha(0.79f, 0f))
+
+        // Gradual 1.0s fade-out (0.8s .. 1.8s)
+        val fadeSamples = listOf(0.8f, 1.0f, 1.3f, 1.6f, 1.79f).map {
+            FlappyGameEngine.computeGhostPipeAlpha(it, 0f)
+        }
+        for (i in 0 until fadeSamples.lastIndex) {
+            assertTrue("Expected fade to decrease strictly: $fadeSamples", fadeSamples[i] > fadeSamples[i + 1])
+        }
+        val midAlpha = FlappyGameEngine.computeGhostPipeAlpha(1.3f, 0f)
+        assertTrue("Expected mid fade alpha near 127, got $midAlpha", midAlpha in 120..135)
+
+        // 0.3s fully invisible (1.8s .. 2.1s)
+        assertEquals(0, FlappyGameEngine.computeGhostPipeAlpha(1.80f, 0f))
+        assertEquals(0, FlappyGameEngine.computeGhostPipeAlpha(1.95f, 0f))
+        assertEquals(0, FlappyGameEngine.computeGhostPipeAlpha(2.09f, 0f))
+
+        // Smooth fade-in (2.1s .. 2.8s)
+        assertTrue(FlappyGameEngine.computeGhostPipeAlpha(2.15f, 0f) > 0)
+        assertTrue(FlappyGameEngine.computeGhostPipeAlpha(2.79f, 0f) > 240)
+    }
+
+    @Test
+    fun questionsNeverRepeatWithinSameRun() {
+        val engine = FlappyGameEngine(random = Random(123))
+        engine.startGame(withInitialFlap = false)
+        val totalQuestions = QuizRepository.questions.size
+        val seenPrompts = mutableSetOf<String>()
+
+        repeat(totalQuestions) { iteration ->
+            var ticks = 0
+            while (engine.phase == GamePhase.PLAYING && ticks < 200) {
+                engine.update(0.03f)
+                ticks++
+            }
+            assertEquals("Expected QUIZ on iteration $iteration", GamePhase.QUIZ, engine.phase)
+            val question = engine.currentQuestion!!
+            assertTrue("Duplicate question prompt in same run: ${question.prompt}", seenPrompts.add(question.prompt))
+
+            assertTrue(engine.submitQuizAnswer(question.primaryAnswer))
+            assertEquals(GamePhase.COUNTDOWN, engine.phase)
+            while (engine.phase == GamePhase.COUNTDOWN) {
+                engine.update(0.03f)
+            }
+            assertEquals(GamePhase.PLAYING, engine.phase)
+            while (engine.immune && engine.phase == GamePhase.PLAYING) {
+                engine.update(0.03f)
+            }
+        }
+
+        assertEquals(totalQuestions, seenPrompts.size)
+    }
 }

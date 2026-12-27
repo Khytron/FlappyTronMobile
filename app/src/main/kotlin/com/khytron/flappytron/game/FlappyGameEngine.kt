@@ -130,6 +130,28 @@ class FlappyGameEngine(
         const val MODIFIER_WARNING_DURATION = 1.1f
         const val MAX_DELTA_TIME = 0.033f
 
+        // Ghost Pipes timing: solid hold -> 1.0s gradual fade-out -> 0.3s fully invisible -> 0.7s fade-in
+        const val GHOST_SOLID_DURATION = 0.8f
+        const val GHOST_FADE_OUT_DURATION = 1.0f
+        const val GHOST_INVISIBLE_DURATION = 0.3f
+        const val GHOST_FADE_IN_DURATION = 0.7f
+        const val GHOST_CYCLE_DURATION =
+            GHOST_SOLID_DURATION + GHOST_FADE_OUT_DURATION + GHOST_INVISIBLE_DURATION + GHOST_FADE_IN_DURATION
+
+        fun computeGhostPipeAlpha(clockSeconds: Float, phaseOffset: Float): Int {
+            val raw = (clockSeconds + phaseOffset) % GHOST_CYCLE_DURATION
+            val t = (raw + GHOST_CYCLE_DURATION) % GHOST_CYCLE_DURATION
+            val fadeInStart = GHOST_SOLID_DURATION + GHOST_FADE_OUT_DURATION + GHOST_INVISIBLE_DURATION
+            val norm = when {
+                t < GHOST_SOLID_DURATION -> 1f
+                t < GHOST_SOLID_DURATION + GHOST_FADE_OUT_DURATION ->
+                    1f - (t - GHOST_SOLID_DURATION) / GHOST_FADE_OUT_DURATION
+                t < fadeInStart -> 0f
+                else -> (t - fadeInStart) / GHOST_FADE_IN_DURATION
+            }
+            return (norm.coerceIn(0f, 1f) * 255f).toInt()
+        }
+
         val PLAYABLE_MODIFIERS: List<GameModifier> = listOf(
             GameModifier.MOVING_PIPES,
             GameModifier.VARIABLE_SPACING,
@@ -274,6 +296,7 @@ class FlappyGameEngine(
         private set
 
     // Quiz, Hints & Countdown state
+    private val runQuestionDeck = mutableListOf<QuizQuestion>()
     var currentQuestion: QuizQuestion? = null
         private set
     var hintsRemaining: Int = MAX_HINTS_PER_RUN
@@ -366,6 +389,7 @@ class FlappyGameEngine(
         pipesCleared = 0
         visualBiomePosition = 0f
         isNewHighScore = false
+        runQuestionDeck.clear()
         hintsRemaining = MAX_HINTS_PER_RUN
         isCurrentQuestionHintUnlocked = false
         immune = false
@@ -407,6 +431,7 @@ class FlappyGameEngine(
         pipesCleared = 0
         visualBiomePosition = 0f
         isNewHighScore = false
+        runQuestionDeck.clear()
         hintsRemaining = MAX_HINTS_PER_RUN
         isCurrentQuestionHintUnlocked = false
         birdX = targetPlayingBirdX()
@@ -770,7 +795,11 @@ class FlappyGameEngine(
                 verticalAccel = accel,
                 minBounceY = minBounce,
                 maxBounceY = maxBounce,
-                ghostPhase = random.nextFloat() * 6.283f,
+                ghostPhase = if (activeModifier == GameModifier.GHOST_PIPES) {
+                    (0.35f + random.nextFloat() * 0.95f) - modeClockSeconds
+                } else {
+                    random.nextFloat() * 6.283f
+                },
             )
         )
     }
@@ -842,9 +871,23 @@ class FlappyGameEngine(
         return (dx * dx + dy * dy) < (r * r)
     }
 
+    private fun drawNextRunQuestion(): QuizQuestion {
+        if (runQuestionDeck.isEmpty()) {
+            runQuestionDeck.addAll(QuizRepository.questions)
+            runQuestionDeck.shuffle(random)
+            val prev = currentQuestion
+            if (prev != null && runQuestionDeck.size > 1 && runQuestionDeck.last().prompt == prev.prompt) {
+                val tmp = runQuestionDeck[0]
+                runQuestionDeck[0] = runQuestionDeck[runQuestionDeck.lastIndex]
+                runQuestionDeck[runQuestionDeck.lastIndex] = tmp
+            }
+        }
+        return runQuestionDeck.removeAt(runQuestionDeck.lastIndex)
+    }
+
     private fun triggerCollision() {
         onEvent(GameEvent.Hit)
-        currentQuestion = QuizRepository.nextQuestion(currentQuestion, random)
+        currentQuestion = drawNextRunQuestion()
         isCurrentQuestionHintUnlocked = false
         phase = GamePhase.QUIZ
     }
