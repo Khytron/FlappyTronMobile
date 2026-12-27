@@ -111,36 +111,44 @@ class FlappyGameEngineTest {
     }
 
     @Test
-    fun speedBuffTriggersEveryTenPipesAndCapsAtOnePointSixX() {
+    fun speedBuffTriggersEveryTenPipesByOnePointOneSevenAndCapsAtOnePointSixX() {
         val engine = FlappyGameEngine(random = Random(42))
         engine.startGame(withInitialFlap = false)
         assertEquals(1.0f, engine.speedMultiplier, 0.001f)
 
         autopilotToPipes(engine, 10)
         assertEquals(10, engine.pipesCleared)
-        assertEquals(1.15f, engine.speedMultiplier, 0.001f)
+        assertEquals(1.17f, engine.speedMultiplier, 0.005f)
         assertEquals(GameModifier.NONE, engine.activeModifier)
 
-        // Reach 50 pipes -> speed must be capped cleanly at 1.6x and biome 1 reached!
-        autopilotToPipes(engine, 50)
-        assertEquals(50, engine.pipesCleared)
+        autopilotToPipes(engine, 20)
+        assertEquals(20, engine.pipesCleared)
+        assertEquals(1.17f * 1.17f, engine.speedMultiplier, 0.01f)
+
+        // Pipe 30 hits 1.17^3 = 1.6016 -> capped cleanly at 1.60x!
+        autopilotToPipes(engine, 30)
+        assertEquals(30, engine.pipesCleared)
         assertEquals(1.6f, engine.speedMultiplier, 0.001f)
-        assertEquals(1.0f, engine.targetBiomePosition, 0.001f)
     }
 
     @Test
-    fun biomeTransitionBuildsSmoothlyFromPipeFortyToFifty() {
+    fun biomeTransitionBuildsEveryFortyPipesAndStaysAtFinalBiomeAfterOneSixty() {
         val engine = FlappyGameEngine(random = Random(123))
         engine.startGame(withInitialFlap = false)
 
-        autopilotToPipes(engine, 39)
+        autopilotToPipes(engine, 29)
         assertEquals(0.0f, engine.targetBiomePosition, 0.001f)
 
-        autopilotToPipes(engine, 45)
+        autopilotToPipes(engine, 35)
         assertEquals(0.5f, engine.targetBiomePosition, 0.001f)
 
-        autopilotToPipes(engine, 50)
+        autopilotToPipes(engine, 40)
         assertEquals(1.0f, engine.targetBiomePosition, 0.001f)
+
+        // Reach biome 5 (index 4) at 160 pipes, and verify it stays at 4.0 past 170!
+        autopilotToPipes(engine, 170, maxSteps = 55000)
+        assertEquals(170, engine.pipesCleared)
+        assertEquals(4.0f, engine.targetBiomePosition, 0.001f)
     }
 
     @Test

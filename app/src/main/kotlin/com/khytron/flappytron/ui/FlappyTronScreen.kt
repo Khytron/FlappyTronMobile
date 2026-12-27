@@ -1,15 +1,7 @@
 package com.khytron.flappytron.ui
 
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Canvas as AndroidCanvas
-import android.graphics.Matrix
-import android.graphics.Paint as AndroidPaint
-import android.graphics.RadialGradient
-import android.graphics.Shader
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -154,117 +146,17 @@ private val ArcadeGreen = Color(0xFF1F9D38)
 private val ArcadePurple = Color(0xFF7B4AC7)
 private val SelfHighlightRow = Color(0xFFFFF4C2)
 
-private data class BiomePalette(
-    val skyColor: Color,
-    val backgroundTint: Color,
-    val pipeTint: Color,
-    val groundTint: Color,
-    val sandColor: Color,
-)
-
-private val BiomePalettes = arrayOf(
-    // 0: Sunny Day (0..49)
-    BiomePalette(
-        skyColor = Color(0xFF4EC0CA),
-        backgroundTint = Color(0xFFFFFFFF),
-        pipeTint = Color(0xFFFFFFFF),
-        groundTint = Color(0xFFFFFFFF),
-        sandColor = Color(0xFFDED895),
-    ),
-    // 1: Golden Sunset (50..99, builds 40..50)
-    BiomePalette(
-        skyColor = Color(0xFFE67657),
-        backgroundTint = Color(0xFFFFD0A6),
-        pipeTint = Color(0xFFFFBA7A),
-        groundTint = Color(0xFFF2B880),
-        sandColor = Color(0xFFC99562),
-    ),
-    // 2: Cyber Neon Night (100..149, builds 90..100)
-    BiomePalette(
-        skyColor = Color(0xFF1A2247),
-        backgroundTint = Color(0xFF6B84C7),
-        pipeTint = Color(0xFF68F5EC),
-        groundTint = Color(0xFF7282B0),
-        sandColor = Color(0xFF3A4468),
-    ),
-    // 3: Frozen Winter (150..199, builds 140..150)
-    BiomePalette(
-        skyColor = Color(0xFFA8DCEB),
-        backgroundTint = Color(0xFFEBF9FF),
-        pipeTint = Color(0xFFA0E4FF),
-        groundTint = Color(0xFFDDF3FF),
-        sandColor = Color(0xFFC6E2EE),
-    ),
-    // 4: Volcanic Ember (200..249, builds 190..200)
-    BiomePalette(
-        skyColor = Color(0xFF4A1E2D),
-        backgroundTint = Color(0xFFD97762),
-        pipeTint = Color(0xFFFF785E),
-        groundTint = Color(0xFFB86D62),
-        sandColor = Color(0xFF6E3A36),
-    ),
-)
-
-private class PixelSpriteAtlas(
-    val background: ImageBitmap,
-    val ground: ImageBitmap,
-    val pipe: ImageBitmap,
-    val pipeTop: ImageBitmap,
-    val birdFrames: List<ImageBitmap>,
+private class UiSpriteAtlas(
     val answerBox: ImageBitmap,
-    val nightSpotlight: ImageBitmap,
 )
-
-private fun createNightSpotlightBitmap(): ImageBitmap {
-    val dim = 256
-    val bmp = Bitmap.createBitmap(dim, dim, Bitmap.Config.ARGB_8888)
-    val c = AndroidCanvas(bmp)
-    val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-        shader = RadialGradient(
-            dim / 2f,
-            dim / 2f,
-            dim / 2f,
-            intArrayOf(0x1208122B, 0x580A1430, 0xA8070E24.toInt()),
-            floatArrayOf(0f, 0.45f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-    }
-    c.drawRect(0f, 0f, dim.toFloat(), dim.toFloat(), paint)
-    return bmp.asImageBitmap()
-}
 
 @Composable
-private fun rememberPixelSpriteAtlas(): PixelSpriteAtlas {
+private fun rememberUiSpriteAtlas(): UiSpriteAtlas {
     val context = LocalContext.current
     return remember(context) {
-        val res = context.resources
         val opts = BitmapFactory.Options().apply { inScaled = false }
-        fun decode(id: Int): Bitmap = BitmapFactory.decodeResource(res, id, opts)
-
-        val pipeBitmap = decode(R.drawable.pipe)
-        val flipMatrix = Matrix().apply { postScale(1f, -1f) }
-        val pipeTopBitmap = Bitmap.createBitmap(
-            pipeBitmap,
-            0,
-            0,
-            pipeBitmap.width,
-            pipeBitmap.height,
-            flipMatrix,
-            false,
-        )
-
-        PixelSpriteAtlas(
-            background = decode(R.drawable.bg_sky).asImageBitmap(),
-            ground = decode(R.drawable.ground_tile).asImageBitmap(),
-            pipe = pipeBitmap.asImageBitmap(),
-            pipeTop = pipeTopBitmap.asImageBitmap(),
-            birdFrames = listOf(
-                decode(R.drawable.bird_01).asImageBitmap(),
-                decode(R.drawable.bird_02).asImageBitmap(),
-                decode(R.drawable.bird_03).asImageBitmap(),
-            ),
-            answerBox = decode(R.drawable.answer_box).asImageBitmap(),
-            nightSpotlight = createNightSpotlightBitmap(),
+        UiSpriteAtlas(
+            answerBox = BitmapFactory.decodeResource(context.resources, R.drawable.answer_box, opts).asImageBitmap(),
         )
     }
 }
@@ -280,11 +172,10 @@ fun FlappyTronScreen(
     onExitApp: () -> Unit,
     onPhaseChanged: (GamePhase) -> Unit = {},
 ) {
-    val sprites = rememberPixelSpriteAtlas()
+    val sprites = rememberUiSpriteAtlas()
     val pixelFont = remember { FontFamily(Font(R.font.bit5x3)) }
     val coroutineScope = rememberCoroutineScope()
 
-    var frameTick by remember { mutableLongStateOf(0L) }
     var observedPhase by remember { mutableStateOf(engine.phase) }
     var observedScore by remember { mutableIntStateOf(engine.score) }
     var observedHighScore by remember { mutableIntStateOf(engine.highScore) }
@@ -356,21 +247,6 @@ fun FlappyTronScreen(
         }
     }
 
-    LaunchedEffect(engine) {
-        var lastFrameNanos = 0L
-        while (true) {
-            withFrameNanos { frameNanos ->
-                if (lastFrameNanos != 0L) {
-                    val deltaSec = (frameNanos - lastFrameNanos) / 1_000_000_000f
-                    engine.update(deltaSec)
-                }
-                lastFrameNanos = frameNanos
-                frameTick = frameNanos
-                syncObservedState()
-            }
-        }
-    }
-
     val safeTopInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout)
     val anyModalOpen = showLeaderboardDialog || showUploadDialog
 
@@ -379,13 +255,19 @@ fun FlappyTronScreen(
             .fillMaxSize()
             .background(FlappySkyColor),
     ) {
-        // Isolated game canvas composable so HUD/score changes NEVER recompose Canvas or pointerInput
-        FlappyWorldCanvas(
-            engine = engine,
-            sprites = sprites,
-            frameTickProvider = { frameTick },
-            anyModalOpen = anyModalOpen,
-            onGameStartedFromMenu = { syncObservedState() },
+        // Native hardware-accelerated Choreographer game view (ZERO Compose per-frame work!)
+        AndroidView(
+            factory = { ctx ->
+                FlappyGameView(
+                    context = ctx,
+                    engine = engine,
+                    onHudStateDirty = { syncObservedState() },
+                )
+            },
+            update = { view ->
+                view.inputBlockedByModal = anyModalOpen
+            },
+            modifier = Modifier.fillMaxSize(),
         )
 
         // Start Menu visual overlay (below TopHudOverlay so top-left buttons always win taps)
@@ -577,349 +459,6 @@ fun FlappyTronScreen(
             )
         }
     }
-}
-
-@Composable
-private fun FlappyWorldCanvas(
-    engine: FlappyGameEngine,
-    sprites: PixelSpriteAtlas,
-    frameTickProvider: () -> Long,
-    anyModalOpen: Boolean,
-    onGameStartedFromMenu: () -> Unit,
-) {
-    Canvas(
-        modifier = Modifier
-            .fillMaxSize()
-            .pointerInput(engine, anyModalOpen) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Main)
-                        if (anyModalOpen) continue
-                        val anyDown = event.changes.any { it.changedToDown() && !it.isConsumed }
-                        if (anyDown) {
-                            when (engine.phase) {
-                                GamePhase.MENU -> {
-                                    engine.startGame(withInitialFlap = true)
-                                    onGameStartedFromMenu()
-                                }
-
-                                GamePhase.PLAYING -> {
-                                    engine.flap()
-                                }
-
-                                else -> Unit
-                            }
-                        }
-                    }
-                }
-            },
-    ) {
-        val tick = frameTickProvider()
-        val aspect = if (size.height > 0f) size.width / size.height else 0.5625f
-        engine.updateViewport(aspect)
-        drawFlappyWorld(
-            engine = engine,
-            sprites = sprites,
-            frameNanos = tick,
-        )
-    }
-}
-
-private fun DrawScope.drawFlappyWorld(
-    engine: FlappyGameEngine,
-    sprites: PixelSpriteAtlas,
-    frameNanos: Long,
-) {
-    val worldWidth = engine.worldWidth
-    val ppu = size.width / worldWidth
-
-    val centerX = size.width / 2f
-    val centerY = size.height / 2f
-
-    fun worldToScreenX(wx: Float): Float = centerX + wx * ppu
-    fun worldToScreenY(wy: Float): Float = centerY - wy * ppu
-
-    // Smoothly interpolate biome palette across pipes 40..50, 90..100, 140..150, etc.
-    val curBiomeIdx = engine.currentBiomeIndex
-    val nextBiomeIdx = engine.nextBiomeIndex
-    val blend = engine.biomeBlendFraction
-    val curPal = BiomePalettes[curBiomeIdx]
-    val nextPal = BiomePalettes[nextBiomeIdx]
-
-    val skyColor = if (blend > 0f) lerp(curPal.skyColor, nextPal.skyColor, blend) else curPal.skyColor
-    val bgTintColor = if (blend > 0f) lerp(curPal.backgroundTint, nextPal.backgroundTint, blend) else curPal.backgroundTint
-    val pipeTintColor = if (blend > 0f) lerp(curPal.pipeTint, nextPal.pipeTint, blend) else curPal.pipeTint
-    val groundTintColor = if (blend > 0f) lerp(curPal.groundTint, nextPal.groundTint, blend) else curPal.groundTint
-    val sandColor = if (blend > 0f) lerp(curPal.sandColor, nextPal.sandColor, blend) else curPal.sandColor
-
-    val bgFilter = if (bgTintColor == Color.White) null else ColorFilter.tint(bgTintColor, BlendMode.Modulate)
-    val pipeFilter = if (pipeTintColor == Color.White) null else ColorFilter.tint(pipeTintColor, BlendMode.Modulate)
-    val groundFilter = if (groundTintColor == Color.White) null else ColorFilter.tint(groundTintColor, BlendMode.Modulate)
-
-    val clock = engine.modeClockSeconds
-
-    // 1. Sky fill
-    drawRect(color = skyColor, size = size)
-
-    // 1b. Subtle biome atmosphere in the sky (zero allocations!)
-    fun biomeWeight(targetIdx: Int): Float = when {
-        curBiomeIdx == targetIdx -> 1f - blend
-        nextBiomeIdx == targetIdx -> blend
-        else -> 0f
-    }
-
-    // Sunset glowing sun disc
-    val sunsetW = biomeWeight(1)
-    if (sunsetW > 0.02f) {
-        drawCircle(
-            color = Color(0xFFFFE082).copy(alpha = 0.72f * sunsetW),
-            radius = size.minDimension * 0.14f,
-            center = Offset(size.width * 0.74f, size.height * 0.34f),
-        )
-    }
-
-    // Cyber Night twinkling pixel stars
-    val nightW = biomeWeight(2)
-    if (nightW > 0.02f) {
-        for (s in 0 until 14) {
-            val sx = ((s * 97 + 23) % 100) / 100f * size.width
-            val sy = ((s * 53 + 11) % 45) / 100f * size.height
-            val twinkle = 0.45f + 0.55f * (0.5f + 0.5f * kotlin.math.sin(clock * 2.4f + s * 1.3f))
-            drawRect(
-                color = Color.White.copy(alpha = twinkle * nightW),
-                topLeft = Offset(sx, sy),
-                size = Size(5f, 5f),
-            )
-        }
-    }
-
-    // Frozen Winter drifting pixel snowflakes
-    val winterW = biomeWeight(3)
-    if (winterW > 0.02f) {
-        val snowColor = Color.White.copy(alpha = 0.8f * winterW)
-        for (f in 0 until 14) {
-            val fx = (size.width - ((clock * (55f + f * 7f) + f * 131f) % (size.width + 20f)))
-            val fy = ((clock * (38f + f * 5f) + f * 89f) % (size.height * 0.72f))
-            drawRect(color = snowColor, topLeft = Offset(fx, fy), size = Size(6f, 6f))
-        }
-    }
-
-    // Volcanic Ember rising glowing sparks
-    val emberW = biomeWeight(4)
-    if (emberW > 0.02f) {
-        val emberColor = Color(0xFFFFAB40).copy(alpha = 0.85f * emberW)
-        for (e in 0 until 12) {
-            val ex = ((e * 83 + 19) % 100) / 100f * size.width + kotlin.math.sin(clock * 2f + e) * 18f
-            val ey = size.height * 0.75f - ((clock * (65f + e * 9f) + e * 97f) % (size.height * 0.70f))
-            drawRect(color = emberColor, topLeft = Offset(ex, ey), size = Size(6f, 6f))
-        }
-    }
-
-    // 2. Seamless horizontally-tiled parallax background
-    val bgWorldHeight = 10.6667f
-    val bgWorldWidth = bgWorldHeight * (sprites.background.width.toFloat() / sprites.background.height.toFloat())
-    val bgPixelW = (bgWorldWidth * ppu).roundToInt().coerceAtLeast(1)
-    val bgPixelH = (bgWorldHeight * ppu).roundToInt().coerceAtLeast(1)
-    val bgTopY = worldToScreenY(bgWorldHeight / 2f).roundToInt()
-    val bgScrollPx = ((engine.backgroundScrollOffset * bgPixelW) % bgPixelW).roundToInt()
-
-    var bx = -bgScrollPx
-    while (bx < size.width) {
-        drawImage(
-            image = sprites.background,
-            dstOffset = IntOffset(bx, bgTopY),
-            dstSize = IntSize(bgPixelW + 1, bgPixelH),
-            colorFilter = bgFilter,
-            filterQuality = FilterQuality.None,
-        )
-        bx += bgPixelW
-    }
-
-    // 3. Pipes clipped strictly above the ground surface
-    val groundTopScreenY = worldToScreenY(FlappyGameEngine.GROUND_TOP_Y)
-    val pipePixelW = (FlappyGameEngine.PIPE_WIDTH * ppu).roundToInt().coerceAtLeast(1)
-    val pipePixelH = (FlappyGameEngine.PIPE_SPRITE_HEIGHT * ppu).roundToInt().coerceAtLeast(1)
-    val pipeSrcW = sprites.pipe.width
-    val pipeSrcH = sprites.pipe.height
-    val shaftSrcOffset = IntOffset(0, 24)
-    val shaftSrcSize = IntSize(pipeSrcW, pipeSrcH - 32)
-
-    val pipes = engine.pipes
-    val isGhostMode = engine.activeModifier == GameModifier.GHOST_PIPES
-
-    clipRect(left = 0f, top = 0f, right = size.width, bottom = groundTopScreenY) {
-        for (i in 0 until pipes.size) {
-            val pipe = pipes[i]
-            val pipeAlpha = if (isGhostMode) {
-                0.24f + 0.76f * (0.5f + 0.5f * kotlin.math.sin(clock * 3.4f + pipe.ghostPhase))
-            } else {
-                1.0f
-            }
-            val leftPx = (worldToScreenX(pipe.x) - pipePixelW / 2f).roundToInt()
-
-            val bottomTopPx = worldToScreenY(pipe.bottomPipeTopY).roundToInt()
-            drawImage(
-                image = sprites.pipe,
-                dstOffset = IntOffset(leftPx, bottomTopPx),
-                dstSize = IntSize(pipePixelW, pipePixelH),
-                alpha = pipeAlpha,
-                colorFilter = pipeFilter,
-                filterQuality = FilterQuality.None,
-            )
-            val bottomSpriteEnd = bottomTopPx + pipePixelH
-            if (bottomSpriteEnd < groundTopScreenY) {
-                val extraH = ceil(groundTopScreenY - bottomSpriteEnd).toInt() + 2
-                drawImage(
-                    image = sprites.pipe,
-                    srcOffset = shaftSrcOffset,
-                    srcSize = shaftSrcSize,
-                    dstOffset = IntOffset(leftPx, bottomSpriteEnd - 2),
-                    dstSize = IntSize(pipePixelW, extraH),
-                    alpha = pipeAlpha,
-                    colorFilter = pipeFilter,
-                    filterQuality = FilterQuality.None,
-                )
-            }
-
-            val topBottomPx = worldToScreenY(pipe.topPipeBottomY).roundToInt()
-            val topSpriteTopPx = topBottomPx - pipePixelH
-            drawImage(
-                image = sprites.pipeTop,
-                dstOffset = IntOffset(leftPx, topSpriteTopPx),
-                dstSize = IntSize(pipePixelW, pipePixelH),
-                alpha = pipeAlpha,
-                colorFilter = pipeFilter,
-                filterQuality = FilterQuality.None,
-            )
-            if (topSpriteTopPx > 0) {
-                drawImage(
-                    image = sprites.pipe,
-                    srcOffset = shaftSrcOffset,
-                    srcSize = shaftSrcSize,
-                    dstOffset = IntOffset(leftPx, 0),
-                    dstSize = IntSize(pipePixelW, topSpriteTopPx + 2),
-                    alpha = pipeAlpha,
-                    colorFilter = pipeFilter,
-                    filterQuality = FilterQuality.None,
-                )
-            }
-        }
-    }
-
-    // Animated wind streaks during WIND_GUST
-    if (engine.activeModifier == GameModifier.WIND_GUST) {
-        val windForce = engine.currentWindForce
-        val streakTiltY = -windForce * 5.5f
-        val windColor = Color(0x66FFFFFF)
-        val streakLen = size.width * 0.16f
-        for (i in 0 until 7) {
-            val speedOffset = (clock * (340f + i * 35f) + i * 197f) % (size.width + streakLen)
-            val sx = size.width - speedOffset
-            val sy = size.height * (0.14f + i * 0.10f)
-            drawLine(
-                color = windColor,
-                start = Offset(sx, sy),
-                end = Offset(sx + streakLen, sy + streakTiltY),
-                strokeWidth = 3f,
-            )
-        }
-    }
-
-    // 4. Ground strip + sand extension
-    val groundWorldH = 2.0f
-    val groundWorldW = groundWorldH * (sprites.ground.width.toFloat() / sprites.ground.height.toFloat())
-    val groundPixelW = (groundWorldW * ppu).roundToInt().coerceAtLeast(1)
-    val groundPixelH = (groundWorldH * ppu).roundToInt().coerceAtLeast(1)
-    val groundTopInt = floor(groundTopScreenY).toInt()
-
-    drawRect(
-        color = sandColor,
-        topLeft = Offset(0f, groundTopScreenY + groundPixelH * 0.5f),
-        size = Size(size.width, (size.height - groundTopScreenY).coerceAtLeast(0f)),
-    )
-
-    val groundScrollPx = ((engine.groundScrollOffset * groundPixelW) % groundPixelW).roundToInt()
-    var gx = -groundScrollPx
-    while (gx < size.width) {
-        drawImage(
-            image = sprites.ground,
-            dstOffset = IntOffset(gx, groundTopInt),
-            dstSize = IntSize(groundPixelW + 1, groundPixelH),
-            colorFilter = groundFilter,
-            filterQuality = FilterQuality.None,
-        )
-        gx += groundPixelW
-    }
-
-    // Trampoline highlight rim on top of ground during BOUNCY_FLOOR
-    if (engine.activeModifier == GameModifier.BOUNCY_FLOOR) {
-        val pulse = 0.65f + 0.35f * (0.5f + 0.5f * kotlin.math.sin(clock * 8f))
-        drawRect(
-            color = ArcadeGold.copy(alpha = pulse),
-            topLeft = Offset(0f, groundTopScreenY - 4f),
-            size = Size(size.width, 10f),
-        )
-    }
-
-    // 5. Night Flight spotlight using pre-baked bitmap (ZERO per-frame shader allocations!)
-    val birdCenterScreen = Offset(worldToScreenX(engine.birdX), worldToScreenY(engine.birdY))
-    if (engine.activeModifier == GameModifier.NIGHT_MODE) {
-        val spotDiameter = (size.minDimension * 1.16f).roundToInt().coerceAtLeast(1)
-        val spotLeft = (birdCenterScreen.x - spotDiameter / 2f).roundToInt()
-        val spotTop = (birdCenterScreen.y - spotDiameter / 2f).roundToInt()
-        val outerDark = Color(0xA8070E24)
-        // Fill outer areas outside spotlight square
-        if (spotTop > 0) {
-            drawRect(outerDark, Offset.Zero, Size(size.width, spotTop.toFloat()))
-        }
-        val spotBottom = spotTop + spotDiameter
-        if (spotBottom < size.height) {
-            drawRect(outerDark, Offset(0f, spotBottom.toFloat()), Size(size.width, size.height - spotBottom))
-        }
-        if (spotLeft > 0) {
-            drawRect(outerDark, Offset(0f, spotTop.toFloat()), Size(spotLeft.toFloat(), spotDiameter.toFloat()))
-        }
-        val spotRight = spotLeft + spotDiameter
-        if (spotRight < size.width) {
-            drawRect(outerDark, Offset(spotRight.toFloat(), spotTop.toFloat()), Size(size.width - spotRight, spotDiameter.toFloat()))
-        }
-        drawImage(
-            image = sprites.nightSpotlight,
-            dstOffset = IntOffset(spotLeft, spotTop),
-            dstSize = IntSize(spotDiameter, spotDiameter),
-        )
-    }
-
-    // 6. Bird sprite (supports Tiny Bird, Giant Bird, and 2X Score golden aura)
-    val birdScale = engine.effectiveBirdScale
-    val birdW = (FlappyGameEngine.BIRD_WIDTH * birdScale * ppu).roundToInt().coerceAtLeast(1)
-    val birdH = (FlappyGameEngine.BIRD_HEIGHT * birdScale * ppu).roundToInt().coerceAtLeast(1)
-    val birdLeft = (birdCenterScreen.x - birdW / 2f).roundToInt()
-    val birdTop = (birdCenterScreen.y - birdH / 2f).roundToInt()
-
-    if (engine.activeModifier == GameModifier.DOUBLE_POINTS) {
-        val auraPulse = 1.0f + 0.14f * kotlin.math.sin(clock * 7f)
-        drawCircle(
-            color = ArcadeGold.copy(alpha = 0.35f),
-            radius = birdW * 0.72f * auraPulse,
-            center = birdCenterScreen,
-        )
-    }
-
-    val birdAlpha = if (engine.immune) {
-        val blinkPhase = ((frameNanos / 80_000_000L) % 2L) == 0L
-        if (blinkPhase) 0.45f else 1.0f
-    } else {
-        1.0f
-    }
-
-    drawImage(
-        image = sprites.birdFrames[engine.wingFrameIndex.coerceIn(0, sprites.birdFrames.lastIndex)],
-        dstOffset = IntOffset(birdLeft, birdTop),
-        dstSize = IntSize(birdW, birdH),
-        alpha = birdAlpha,
-        filterQuality = FilterQuality.None,
-    )
 }
 
 @Composable
@@ -1310,7 +849,7 @@ private fun QuizOverlay(
     onAnswerChange: (String) -> Unit,
     onHintClick: () -> Unit,
     onSubmit: () -> Unit,
-    sprites: PixelSpriteAtlas,
+    sprites: UiSpriteAtlas,
     pixelFont: FontFamily,
 ) {
     val focusRequester = remember { FocusRequester() }
@@ -1773,7 +1312,7 @@ private fun UploadScoreOverlay(
     playerName: String,
     isSubmitting: Boolean,
     errorMessage: String?,
-    sprites: PixelSpriteAtlas,
+    sprites: UiSpriteAtlas,
     pixelFont: FontFamily,
     onNameChange: (String) -> Unit,
     onSubmit: () -> Unit,
