@@ -1,6 +1,8 @@
 package com.khytron.flappytron.ui
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -145,10 +147,17 @@ private val ArcadeGreen = Color(0xFF1F9D38)
 private val ArcadePurple = Color(0xFF7B4AC7)
 private val SelfHighlightRow = Color(0xFFFFF4C2)
 
+private val NightSpotlightStops = arrayOf(
+    0.0f to Color(0x1408122B),
+    0.45f to Color(0x5A0A1430),
+    1.0f to Color(0xA6070E24),
+)
+
 private class PixelSpriteAtlas(
     val background: ImageBitmap,
     val ground: ImageBitmap,
     val pipe: ImageBitmap,
+    val pipeTop: ImageBitmap,
     val birdFrames: List<ImageBitmap>,
     val answerBox: ImageBitmap,
 )
@@ -159,18 +168,31 @@ private fun rememberPixelSpriteAtlas(): PixelSpriteAtlas {
     return remember(context) {
         val res = context.resources
         val opts = BitmapFactory.Options().apply { inScaled = false }
-        fun load(id: Int): ImageBitmap = BitmapFactory.decodeResource(res, id, opts).asImageBitmap()
+        fun decode(id: Int): Bitmap = BitmapFactory.decodeResource(res, id, opts)
+
+        val pipeBitmap = decode(R.drawable.pipe)
+        val flipMatrix = Matrix().apply { postScale(1f, -1f) }
+        val pipeTopBitmap = Bitmap.createBitmap(
+            pipeBitmap,
+            0,
+            0,
+            pipeBitmap.width,
+            pipeBitmap.height,
+            flipMatrix,
+            false,
+        )
 
         PixelSpriteAtlas(
-            background = load(R.drawable.bg_sky),
-            ground = load(R.drawable.ground_tile),
-            pipe = load(R.drawable.pipe),
+            background = decode(R.drawable.bg_sky).asImageBitmap(),
+            ground = decode(R.drawable.ground_tile).asImageBitmap(),
+            pipe = pipeBitmap.asImageBitmap(),
+            pipeTop = pipeTopBitmap.asImageBitmap(),
             birdFrames = listOf(
-                load(R.drawable.bird_01),
-                load(R.drawable.bird_02),
-                load(R.drawable.bird_03),
+                decode(R.drawable.bird_01).asImageBitmap(),
+                decode(R.drawable.bird_02).asImageBitmap(),
+                decode(R.drawable.bird_03).asImageBitmap(),
             ),
-            answerBox = load(R.drawable.answer_box),
+            answerBox = decode(R.drawable.answer_box).asImageBitmap(),
         )
     }
 }
@@ -328,12 +350,13 @@ fun FlappyTronScreen(
             StartMenuOverlay(pixelFont = pixelFont)
         }
 
-        // Flashing warning triangle 1.1s before any effect activates (never blocks touch!)
-        CenterWarningAlert(
-            visible = observedPhase == GamePhase.PLAYING && observedWarningActive,
-            upcomingModifier = observedPendingModifier,
-            pixelFont = pixelFont,
-        )
+        // Only compose flashing warning animation while a warning is actually active (avoids idle 60fps recomposition!)
+        if (observedPhase == GamePhase.PLAYING && observedWarningActive) {
+            CenterWarningAlert(
+                upcomingModifier = observedPendingModifier,
+                pixelFont = pixelFont,
+            )
+        }
 
         // Quick, non-intrusive center-screen effect/speed pop-up (never blocks touch!)
         CenterEffectPopup(
@@ -555,15 +578,27 @@ private fun DrawScope.drawFlappyWorld(
     val shaftSrcOffset = IntOffset(0, 24)
     val shaftSrcSize = IntSize(pipeSrcW, pipeSrcH - 32)
 
+    val pipes = engine.pipes
+    val isGhostMode = engine.activeModifier == GameModifier.GHOST_PIPES
+    val clock = engine.modeClockSeconds
+
     clipRect(left = 0f, top = 0f, right = size.width, bottom = groundTopScreenY) {
-        for (pipe in engine.pipes) {
+        for (i in 0 until pipes.size) {
+            val pipe = pipes[i]
+            val pipeAlpha = if (isGhostMode) {
+                0.24f + 0.76f * (0.5f + 0.5f * kotlin.math.sin(clock * 3.4f + pipe.ghostPhase))
+            } else {
+                1.0f
+            }
             val leftPx = (worldToScreenX(pipe.x) - pipePixelW / 2f).roundToInt()
 
+            // Bottom pipe
             val bottomTopPx = worldToScreenY(pipe.bottomPipeTopY).roundToInt()
             drawImage(
                 image = sprites.pipe,
                 dstOffset = IntOffset(leftPx, bottomTopPx),
                 dstSize = IntSize(pipePixelW, pipePixelH),
+                alpha = pipeAlpha,
                 filterQuality = FilterQuality.None,
             )
             val bottomSpriteEnd = bottomTopPx + pipePixelH
@@ -575,21 +610,21 @@ private fun DrawScope.drawFlappyWorld(
                     srcSize = shaftSrcSize,
                     dstOffset = IntOffset(leftPx, bottomSpriteEnd - 2),
                     dstSize = IntSize(pipePixelW, extraH),
+                    alpha = pipeAlpha,
                     filterQuality = FilterQuality.None,
                 )
             }
 
+            // Top pipe (uses pre-flipped bitmap — zero per-frame matrix transform!)
             val topBottomPx = worldToScreenY(pipe.topPipeBottomY).roundToInt()
             val topSpriteTopPx = topBottomPx - pipePixelH
-            val flipPivotY = topSpriteTopPx + pipePixelH / 2f
-            scale(scaleX = 1f, scaleY = -1f, pivot = Offset(leftPx + pipePixelW / 2f, flipPivotY)) {
-                drawImage(
-                    image = sprites.pipe,
-                    dstOffset = IntOffset(leftPx, topSpriteTopPx),
-                    dstSize = IntSize(pipePixelW, pipePixelH),
-                    filterQuality = FilterQuality.None,
-                )
-            }
+            drawImage(
+                image = sprites.pipeTop,
+                dstOffset = IntOffset(leftPx, topSpriteTopPx),
+                dstSize = IntSize(pipePixelW, pipePixelH),
+                alpha = pipeAlpha,
+                filterQuality = FilterQuality.None,
+            )
             if (topSpriteTopPx > 0) {
                 drawImage(
                     image = sprites.pipe,
@@ -597,9 +632,29 @@ private fun DrawScope.drawFlappyWorld(
                     srcSize = shaftSrcSize,
                     dstOffset = IntOffset(leftPx, 0),
                     dstSize = IntSize(pipePixelW, topSpriteTopPx + 2),
+                    alpha = pipeAlpha,
                     filterQuality = FilterQuality.None,
                 )
             }
+        }
+    }
+
+    // Animated wind streaks during WIND_GUST so player clearly feels updraft vs downdraft
+    if (engine.activeModifier == GameModifier.WIND_GUST) {
+        val windForce = engine.currentWindForce
+        val streakTiltY = -windForce * 5.5f
+        val windColor = Color(0x66FFFFFF)
+        val streakLen = size.width * 0.16f
+        for (i in 0 until 7) {
+            val speedOffset = (clock * (340f + i * 35f) + i * 197f) % (size.width + streakLen)
+            val sx = size.width - speedOffset
+            val sy = size.height * (0.14f + i * 0.10f)
+            drawLine(
+                color = windColor,
+                start = Offset(sx, sy),
+                end = Offset(sx + streakLen, sy + streakTiltY),
+                strokeWidth = 3f,
+            )
         }
     }
 
@@ -632,11 +687,7 @@ private fun DrawScope.drawFlappyWorld(
         val spotlightRadius = (size.minDimension * 0.58f).coerceAtLeast(1f)
         drawRect(
             brush = Brush.radialGradient(
-                colorStops = arrayOf(
-                    0.0f to Color(0x1408122B),
-                    0.45f to Color(0x5A0A1430),
-                    1.0f to Color(0xA6070E24),
-                ),
+                colorStops = NightSpotlightStops,
                 center = birdCenterScreen,
                 radius = spotlightRadius,
             ),
@@ -667,7 +718,6 @@ private fun DrawScope.drawFlappyWorld(
 
 @Composable
 private fun CenterWarningAlert(
-    visible: Boolean,
     upcomingModifier: GameModifier,
     pixelFont: FontFamily,
 ) {
@@ -689,58 +739,50 @@ private fun CenterWarningAlert(
             .padding(bottom = 140.dp),
         contentAlignment = Alignment.Center,
     ) {
-        AnimatedVisibility(
-            visible = visible,
-            enter = fadeIn(tween(100)) + scaleIn(initialScale = 0.7f),
-            exit = fadeOut(tween(120)) + scaleOut(targetScale = 1.15f),
+        Column(
+            modifier = Modifier.alpha(flashAlpha),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Column(
-                modifier = Modifier.alpha(flashAlpha),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Canvas(modifier = Modifier.size(64.dp)) {
-                    val w = size.width
-                    val h = size.height
-                    val triangle = Path().apply {
-                        moveTo(w * 0.5f, h * 0.08f)
-                        lineTo(w * 0.94f, h * 0.88f)
-                        lineTo(w * 0.06f, h * 0.88f)
-                        close()
-                    }
-                    drawPath(path = triangle, color = ArcadeGold)
-                    drawPath(
-                        path = triangle,
-                        color = PanelBorder,
-                        style = Stroke(width = w * 0.08f, join = StrokeJoin.Miter),
-                    )
-                    // Exclamation bar
-                    drawRect(
-                        color = PanelBorder,
-                        topLeft = Offset(w * 0.44f, h * 0.34f),
-                        size = Size(w * 0.12f, h * 0.28f),
-                    )
-                    // Exclamation dot
-                    drawRect(
-                        color = PanelBorder,
-                        topLeft = Offset(w * 0.44f, h * 0.68f),
-                        size = Size(w * 0.12f, h * 0.11f),
-                    )
+            Canvas(modifier = Modifier.size(64.dp)) {
+                val w = size.width
+                val h = size.height
+                val triangle = Path().apply {
+                    moveTo(w * 0.5f, h * 0.08f)
+                    lineTo(w * 0.94f, h * 0.88f)
+                    lineTo(w * 0.06f, h * 0.88f)
+                    close()
                 }
+                drawPath(path = triangle, color = ArcadeGold)
+                drawPath(
+                    path = triangle,
+                    color = PanelBorder,
+                    style = Stroke(width = w * 0.08f, join = StrokeJoin.Miter),
+                )
+                drawRect(
+                    color = PanelBorder,
+                    topLeft = Offset(w * 0.44f, h * 0.34f),
+                    size = Size(w * 0.12f, h * 0.28f),
+                )
+                drawRect(
+                    color = PanelBorder,
+                    topLeft = Offset(w * 0.44f, h * 0.68f),
+                    size = Size(w * 0.12f, h * 0.11f),
+                )
+            }
 
-                Box(
-                    modifier = Modifier
-                        .background(Color(0xBB2F241C), RoundedCornerShape(6.dp))
-                        .border(2.dp, ArcadeGold, RoundedCornerShape(6.dp))
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                ) {
-                    Text(
-                        text = upcomingModifier.displayName,
-                        fontFamily = pixelFont,
-                        fontSize = 16.sp,
-                        color = ArcadeGold,
-                    )
-                }
+            Box(
+                modifier = Modifier
+                    .background(Color(0xBB2F241C), RoundedCornerShape(6.dp))
+                    .border(2.dp, ArcadeGold, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = upcomingModifier.displayName,
+                    fontFamily = pixelFont,
+                    fontSize = 16.sp,
+                    color = ArcadeGold,
+                )
             }
         }
     }
@@ -884,9 +926,9 @@ private fun TopHudOverlay(
 
             if (phase == GamePhase.PLAYING && speedMultiplier > 1.05f) {
                 val speedLabel = if (speedMultiplier >= FlappyGameEngine.MAX_SPEED_MULTIPLIER - 0.01f) {
-                    "SPD 2.0X MAX"
+                    "SPD 1.6X MAX"
                 } else {
-                    String.format(Locale.US, "SPD %.1fX", speedMultiplier)
+                    String.format(Locale.US, "SPD %.2fX", speedMultiplier)
                 }
                 Box(
                     modifier = Modifier

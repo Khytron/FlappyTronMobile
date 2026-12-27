@@ -112,20 +112,20 @@ class FlappyGameEngineTest {
     }
 
     @Test
-    fun speedBuffTriggersEveryTenPipesAndCapsAtTwoX() {
+    fun speedBuffTriggersEveryTenPipesAndCapsAtOnePointSixX() {
         val engine = FlappyGameEngine(random = Random(42))
         engine.startGame(withInitialFlap = false)
         assertEquals(1.0f, engine.speedMultiplier, 0.001f)
 
         autopilotToScore(engine, 10)
         assertEquals(10, engine.score)
-        assertEquals(1.2f, engine.speedMultiplier, 0.001f)
+        assertEquals(1.15f, engine.speedMultiplier, 0.001f)
         assertEquals(GameModifier.NONE, engine.activeModifier)
 
-        // Reach 60 pipes -> speed must be capped cleanly at 2.0x
-        autopilotToScore(engine, 60)
-        assertEquals(60, engine.score)
-        assertEquals(2.0f, engine.speedMultiplier, 0.001f)
+        // Reach 50 pipes -> speed must be capped cleanly at 1.6x
+        autopilotToScore(engine, 50)
+        assertEquals(50, engine.score)
+        assertEquals(1.6f, engine.speedMultiplier, 0.001f)
     }
 
     @Test
