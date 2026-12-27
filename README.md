@@ -5,7 +5,7 @@ A native Android (Kotlin + Jetpack Compose + hardware-accelerated native game vi
 ## Download
 
 - **[Download Latest APK (GitHub Releases)](https://github.com/Khytron/FlappyTronMobile/releases/latest)** — signed Android release (`FlappyTron-v1.0.0.apk`, Android 7.0+ / API 24+).
-- Also published on [**itch.io**](https://khytron.itch.io/flappytron).
+- Also available on [**itch.io**](https://khytron.itch.io/flappytron-mobile).
 
 ## Features (v1.0.0)
 
