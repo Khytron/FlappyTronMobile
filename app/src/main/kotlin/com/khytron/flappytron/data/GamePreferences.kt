@@ -42,6 +42,18 @@ class GamePreferences(context: Context) {
             prefs.edit { putString(KEY_LOCAL_LEADERBOARD, value) }
         }
 
+    var customFlashcardsJson: String
+        get() = prefs.getString(KEY_CUSTOM_FLASHCARDS, "") ?: ""
+        set(value) {
+            prefs.edit { putString(KEY_CUSTOM_FLASHCARDS, value) }
+        }
+
+    var activeFlashcardDeckId: String
+        get() = prefs.getString(KEY_ACTIVE_FLASHCARD_DECK_ID, DEFAULT_FLASHCARD_DECK_ID) ?: DEFAULT_FLASHCARD_DECK_ID
+        set(value) {
+            prefs.edit { putString(KEY_ACTIVE_FLASHCARD_DECK_ID, value) }
+        }
+
     companion object {
         private const val PREFS_NAME = "flappytron_prefs"
         private const val KEY_HIGH_SCORE = "high_score"
@@ -49,6 +61,9 @@ class GamePreferences(context: Context) {
         private const val KEY_PLAYER_ID = "player_id"
         private const val KEY_PLAYER_NAME = "player_name"
         private const val KEY_LOCAL_LEADERBOARD = "local_leaderboard_json"
+        private const val KEY_CUSTOM_FLASHCARDS = "custom_flashcards_json"
+        private const val KEY_ACTIVE_FLASHCARD_DECK_ID = "active_flashcard_deck_id"
+        const val DEFAULT_FLASHCARD_DECK_ID = "default_science"
         const val DEFAULT_VOLUME_STATE = 3 // High (1.0f)
     }
 }

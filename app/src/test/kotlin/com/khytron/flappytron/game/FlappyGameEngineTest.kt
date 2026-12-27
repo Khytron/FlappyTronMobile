@@ -348,4 +348,47 @@ class FlappyGameEngineTest {
         assertEquals(bagSize, crossRunModes.size)
         assertEquals(FlappyGameEngine.PLAYABLE_MODIFIERS.toSet(), crossRunModes.toSet())
     }
+
+    @Test
+    fun customFlashcardDeckSuppliesQuizQuestionsAndSkipsBlankHints() {
+        val customPool = listOf(
+            QuizQuestion("Custom Q1?", listOf("A1"), ""),
+            QuizQuestion("Custom Q2?", listOf("A2"), "Helpful clue"),
+            QuizQuestion("Custom Q3?", listOf("A3"), "   "),
+        )
+        val engine = FlappyGameEngine(random = Random(7))
+        engine.setQuizQuestions(customPool)
+        engine.startGame(withInitialFlap = false)
+
+        val seen = mutableSetOf<String>()
+        repeat(customPool.size) {
+            var ticks = 0
+            while (engine.phase == GamePhase.PLAYING && ticks < 200) {
+                engine.update(0.03f)
+                ticks++
+            }
+            assertEquals(GamePhase.QUIZ, engine.phase)
+            val q = engine.currentQuestion!!
+            assertTrue("Expected unique custom question, got duplicate: ${q.prompt}", seen.add(q.prompt))
+
+            val hintsBefore = engine.hintsRemaining
+            if (q.hint.isBlank()) {
+                assertFalse(engine.useOrOpenHint())
+                assertEquals(hintsBefore, engine.hintsRemaining)
+            } else {
+                assertTrue(engine.useOrOpenHint())
+                assertEquals(hintsBefore - 1, engine.hintsRemaining)
+            }
+
+            assertTrue(engine.submitQuizAnswer(q.primaryAnswer))
+            while (engine.phase == GamePhase.COUNTDOWN) {
+                engine.update(0.03f)
+            }
+            while (engine.immune && engine.phase == GamePhase.PLAYING) {
+                engine.update(0.03f)
+            }
+        }
+
+        assertEquals(customPool.map { it.prompt }.toSet(), seen)
+    }
 }

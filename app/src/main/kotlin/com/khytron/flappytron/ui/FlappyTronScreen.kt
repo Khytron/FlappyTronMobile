@@ -111,6 +111,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.khytron.flappytron.R
+import com.khytron.flappytron.data.FlashcardRepository
 import com.khytron.flappytron.data.LeaderboardEntry
 import com.khytron.flappytron.data.LeaderboardFetchResult
 import com.khytron.flappytron.data.LeaderboardRepository
@@ -127,26 +128,26 @@ import kotlin.math.roundToInt
 // Cohesive retro arcade palette built around the original FlappyTron sprites
 private val FlappySkyColor = Color(0xFF4EC0CA)
 private val FlappySandColor = Color(0xFFDED895)
-private val FlappyDarkText = Color(0xFF2F241C)
-private val FlappyPlaceholderText = Color(0x887A7A7A)
-private val PanelParchment = Color(0xFFF5E8C3)
-private val PanelInset = Color(0xFFE7D4A3)
-private val PanelBevelBottom = Color(0xFFCBB47E)
-private val PanelBorder = Color(0xFF3D2A1A)
+internal val FlappyDarkText = Color(0xFF2F241C)
+internal val FlappyPlaceholderText = Color(0x887A7A7A)
+internal val PanelParchment = Color(0xFFF5E8C3)
+internal val PanelInset = Color(0xFFE7D4A3)
+internal val PanelBevelBottom = Color(0xFFCBB47E)
+internal val PanelBorder = Color(0xFF3D2A1A)
 private val PanelDropShadow = Color(0x551F140A)
 private val ButtonWhiteTop = Color(0xFFFFFFFF)
 private val ButtonWhiteBottom = Color(0xFFF0EFEA)
 private val ButtonBevelTan = Color(0xFFD6BE8F)
-private val ArcadeGold = Color(0xFFFFD447)
+internal val ArcadeGold = Color(0xFFFFD447)
 private val ArcadeSilver = Color(0xFFB8C2CC)
 private val ArcadeBronze = Color(0xFFCD8545)
-private val ArcadeAmber = Color(0xFFE59226)
-private val ArcadeCoral = Color(0xFFE0533C)
-private val ArcadeGreen = Color(0xFF1F9D38)
-private val ArcadePurple = Color(0xFF7B4AC7)
-private val SelfHighlightRow = Color(0xFFFFF4C2)
+internal val ArcadeAmber = Color(0xFFE59226)
+internal val ArcadeCoral = Color(0xFFE0533C)
+internal val ArcadeGreen = Color(0xFF1F9D38)
+internal val ArcadePurple = Color(0xFF7B4AC7)
+internal val SelfHighlightRow = Color(0xFFFFF4C2)
 
-private class UiSpriteAtlas(
+internal class UiSpriteAtlas(
     val answerBox: ImageBitmap,
 )
 
@@ -168,6 +169,8 @@ fun FlappyTronScreen(
     currentPlayerId: String = "",
     savedPlayerName: String = "",
     leaderboardRepository: LeaderboardRepository? = null,
+    flashcardRepository: FlashcardRepository? = null,
+    onActiveDeckChanged: () -> Unit = {},
     onCycleVolume: () -> Unit,
     onExitApp: () -> Unit,
     onPhaseChanged: (GamePhase) -> Unit = {},
@@ -190,8 +193,11 @@ fun FlappyTronScreen(
     var showHintDialog by remember { mutableStateOf(false) }
     var quizInputText by remember { mutableStateOf("") }
 
-    // Global Leaderboard & PB Upload modal states
+    // Global Leaderboard, Flashcards & PB Upload modal states
     var showLeaderboardDialog by remember { mutableStateOf(false) }
+    var showFlashcardsDialog by remember { mutableStateOf(false) }
+    var activeDeckTitle by remember { mutableStateOf(flashcardRepository?.getActiveDeck()?.title ?: "") }
+    var activeDeckIsCustom by remember { mutableStateOf(flashcardRepository?.getActiveDeck()?.isDefault == false) }
     var showUploadDialog by remember { mutableStateOf(false) }
     var hasUploadedCurrentPb by remember { mutableStateOf(false) }
     var leaderboardLoading by remember { mutableStateOf(false) }
@@ -248,7 +254,7 @@ fun FlappyTronScreen(
     }
 
     val safeTopInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout)
-    val anyModalOpen = showLeaderboardDialog || showUploadDialog
+    val anyModalOpen = showLeaderboardDialog || showUploadDialog || showFlashcardsDialog
 
     Box(
         modifier = Modifier
@@ -272,7 +278,11 @@ fun FlappyTronScreen(
 
         // Start Menu visual overlay (below TopHudOverlay so top-left buttons always win taps)
         if (observedPhase == GamePhase.MENU) {
-            StartMenuOverlay(pixelFont = pixelFont)
+            StartMenuOverlay(
+                pixelFont = pixelFont,
+                activeDeckTitle = activeDeckTitle,
+                activeDeckIsCustom = activeDeckIsCustom,
+            )
         }
 
         // Only compose flashing warning animation while a warning is actually active (avoids idle 60fps recomposition!)
@@ -303,6 +313,11 @@ fun FlappyTronScreen(
             onLeaderboardClick = {
                 showLeaderboardDialog = true
                 refreshLeaderboard()
+            },
+            onFlashcardsClick = {
+                if (flashcardRepository != null) {
+                    showFlashcardsDialog = true
+                }
             },
             onPauseClick = {
                 engine.pauseGame()
@@ -339,6 +354,7 @@ fun FlappyTronScreen(
                     QuizOverlay(
                         questionText = question.prompt,
                         answerText = quizInputText,
+                        hasHint = question.hint.isNotBlank(),
                         hintsRemaining = observedHintsRemaining,
                         isHintUnlocked = observedHintUnlocked,
                         onAnswerChange = { quizInputText = it },
@@ -456,6 +472,21 @@ fun FlappyTronScreen(
                 pixelFont = pixelFont,
                 onRefresh = { refreshLeaderboard() },
                 onClose = { showLeaderboardDialog = false },
+            )
+        }
+
+        // Flashcards modal
+        if (showFlashcardsDialog && flashcardRepository != null) {
+            FlashcardsOverlay(
+                repository = flashcardRepository,
+                pixelFont = pixelFont,
+                onDeckActivatedOrEdited = {
+                    val active = flashcardRepository.getActiveDeck()
+                    activeDeckTitle = active.title
+                    activeDeckIsCustom = !active.isDefault
+                    onActiveDeckChanged()
+                },
+                onClose = { showFlashcardsDialog = false },
             )
         }
     }
@@ -584,6 +615,7 @@ private fun TopHudOverlay(
     pixelFont: FontFamily,
     onExitClick: () -> Unit,
     onLeaderboardClick: () -> Unit,
+    onFlashcardsClick: () -> Unit,
     onPauseClick: () -> Unit,
     onResumeClick: () -> Unit,
     onVolumeClick: () -> Unit,
@@ -645,6 +677,10 @@ private fun TopHudOverlay(
                 PixelTrophyIconButton(
                     size = 44.dp,
                     onClick = onLeaderboardClick,
+                )
+                PixelFlashcardsIconButton(
+                    size = 44.dp,
+                    onClick = onFlashcardsClick,
                 )
             }
         }
@@ -736,6 +772,8 @@ private fun TopHudOverlay(
 @Composable
 private fun StartMenuOverlay(
     pixelFont: FontFamily,
+    activeDeckTitle: String = "",
+    activeDeckIsCustom: Boolean = false,
 ) {
     val pulseTransition = rememberInfiniteTransition(label = "tapPromptPulse")
     val promptAlpha by pulseTransition.animateFloat(
@@ -768,6 +806,24 @@ private fun StartMenuOverlay(
                 color = ArcadeGold,
                 shadowColor = PanelBorder,
             )
+
+            if (activeDeckIsCustom && activeDeckTitle.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .background(ArcadePurple, RoundedCornerShape(4.dp))
+                        .border(2.dp, PanelBorder, RoundedCornerShape(4.dp))
+                        .padding(horizontal = 10.dp, vertical = 3.dp),
+                ) {
+                    Text(
+                        text = "DECK: ${activeDeckTitle.uppercase(Locale.US)}",
+                        fontFamily = pixelFont,
+                        fontSize = 13.sp,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
 
         Box(
@@ -844,6 +900,7 @@ private fun PausedOverlay(
 private fun QuizOverlay(
     questionText: String,
     answerText: String,
+    hasHint: Boolean,
     hintsRemaining: Int,
     isHintUnlocked: Boolean,
     onAnswerChange: (String) -> Unit,
@@ -989,13 +1046,15 @@ private fun QuizOverlay(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 // Unified Hint + Submit buttons
-                val canOpenHint = isHintUnlocked || hintsRemaining > 0
+                val canOpenHint = hasHint && (isHintUnlocked || hintsRemaining > 0)
                 val hintLabel = when {
+                    !hasHint -> "NO HINT"
                     isHintUnlocked -> "VIEW HINT"
                     hintsRemaining > 0 -> "HINT ($hintsRemaining)"
                     else -> "NO HINTS"
                 }
                 val hintBg = when {
+                    !hasHint -> PanelBevelBottom
                     isHintUnlocked -> ArcadePurple
                     hintsRemaining > 0 -> ArcadeAmber
                     else -> PanelBevelBottom
@@ -1684,7 +1743,7 @@ private fun LeaderboardRow(
 }
 
 @Composable
-private fun RetroAccentButton(
+internal fun RetroAccentButton(
     label: String,
     pixelFont: FontFamily,
     backgroundColor: Color,
@@ -1728,7 +1787,7 @@ private fun RetroAccentButton(
 }
 
 @Composable
-private fun RetroSquareIconButton(
+internal fun RetroSquareIconButton(
     size: Dp,
     contentDescription: String,
     onClick: () -> Unit,
@@ -2039,7 +2098,7 @@ private fun RetroHudBadge(
 }
 
 @Composable
-private fun RetroPixelPanel(
+internal fun RetroPixelPanel(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {

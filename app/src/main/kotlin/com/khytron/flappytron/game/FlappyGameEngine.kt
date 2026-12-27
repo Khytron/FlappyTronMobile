@@ -297,9 +297,15 @@ class FlappyGameEngine(
         private set
 
     // Quiz, Hints & Countdown state
+    private var activeQuizPool: List<QuizQuestion> = QuizRepository.questions
     private val runQuestionDeck = mutableListOf<QuizQuestion>()
     var currentQuestion: QuizQuestion? = null
         private set
+
+    fun setQuizQuestions(questions: List<QuizQuestion>) {
+        activeQuizPool = if (questions.isNotEmpty()) questions.toList() else QuizRepository.questions
+        runQuestionDeck.clear()
+    }
     var hintsRemaining: Int = MAX_HINTS_PER_RUN
         private set
     var isCurrentQuestionHintUnlocked: Boolean = false
@@ -466,7 +472,9 @@ class FlappyGameEngine(
     }
 
     fun useOrOpenHint(): Boolean {
-        if (phase != GamePhase.QUIZ || currentQuestion == null) return false
+        val question = currentQuestion ?: return false
+        if (phase != GamePhase.QUIZ) return false
+        if (question.hint.isBlank()) return false
         if (isCurrentQuestionHintUnlocked) return true
         if (hintsRemaining <= 0) return false
         hintsRemaining--
@@ -888,7 +896,7 @@ class FlappyGameEngine(
 
     private fun drawNextRunQuestion(): QuizQuestion {
         if (runQuestionDeck.isEmpty()) {
-            runQuestionDeck.addAll(QuizRepository.questions)
+            runQuestionDeck.addAll(activeQuizPool.ifEmpty { QuizRepository.questions })
             runQuestionDeck.shuffle(random)
             val prev = currentQuestion
             if (prev != null && runQuestionDeck.size > 1 && runQuestionDeck.last().prompt == prev.prompt) {

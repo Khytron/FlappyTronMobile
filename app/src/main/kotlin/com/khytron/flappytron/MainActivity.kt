@@ -19,7 +19,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.khytron.flappytron.audio.SoundController
+import com.khytron.flappytron.data.FlashcardRepository
 import com.khytron.flappytron.data.GamePreferences
+import com.khytron.flappytron.data.GamePreferencesFlashcardStore
 import com.khytron.flappytron.data.LeaderboardRepository
 import com.khytron.flappytron.game.FlappyGameEngine
 import com.khytron.flappytron.game.GameEvent
@@ -32,6 +34,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var soundController: SoundController
     private lateinit var gameEngine: FlappyGameEngine
     private lateinit var leaderboardRepository: LeaderboardRepository
+    private lateinit var flashcardRepository: FlashcardRepository
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,10 +52,14 @@ class MainActivity : ComponentActivity() {
             preferences = preferences,
             firebaseDatabaseUrl = getString(R.string.firebase_leaderboard_url),
         )
+        flashcardRepository = FlashcardRepository(
+            store = GamePreferencesFlashcardStore(preferences),
+        )
         gameEngine = FlappyGameEngine(
             initialHighScore = preferences.highScore,
             onEvent = ::handleGameEvent,
         )
+        gameEngine.setQuizQuestions(flashcardRepository.getActiveQuestions())
 
         setContent {
             var volumeStateIndex by remember { mutableIntStateOf(soundController.volumeStateIndex) }
@@ -90,6 +97,10 @@ class MainActivity : ComponentActivity() {
                 currentPlayerId = preferences.playerId,
                 savedPlayerName = preferences.playerName,
                 leaderboardRepository = leaderboardRepository,
+                flashcardRepository = flashcardRepository,
+                onActiveDeckChanged = {
+                    gameEngine.setQuizQuestions(flashcardRepository.getActiveQuestions())
+                },
                 onCycleVolume = {
                     val next = soundController.cycleVolumeState()
                     preferences.volumeStateIndex = next
