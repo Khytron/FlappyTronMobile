@@ -542,6 +542,11 @@ object QuizRepository {
         return candidate
     }
 
+    fun isCheatAnswer(userInput: String): Boolean {
+        val normalized = userInput.trim().lowercase()
+        return normalized.isNotEmpty() && normalized in cheatAnswers
+    }
+
     fun isAnswerCorrect(userInput: String, question: QuizQuestion): Boolean {
         val normalized = userInput.trim().lowercase()
         if (normalized.isEmpty()) return false

@@ -128,15 +128,11 @@ class MainActivity : ComponentActivity() {
                 },
                 onUploadedScoreUpdated = { isHard, uploadedScore ->
                     if (isHard) {
-                        if (uploadedScore > lastUploadedHardLbScore) {
-                            lastUploadedHardLbScore = uploadedScore
-                            preferences.lastUploadedHardLeaderboardScore = uploadedScore
-                        }
+                        lastUploadedHardLbScore = uploadedScore
+                        preferences.lastUploadedHardLeaderboardScore = uploadedScore
                     } else {
-                        if (uploadedScore > lastUploadedNormalLbScore) {
-                            lastUploadedNormalLbScore = uploadedScore
-                            preferences.lastUploadedLeaderboardScore = uploadedScore
-                        }
+                        lastUploadedNormalLbScore = uploadedScore
+                        preferences.lastUploadedLeaderboardScore = uploadedScore
                     }
                 },
                 onActiveDeckChanged = {

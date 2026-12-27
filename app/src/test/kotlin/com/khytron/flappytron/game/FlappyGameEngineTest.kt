@@ -572,4 +572,50 @@ class FlappyGameEngineTest {
         assertTrue(engine.setHardMode(false))
         assertEquals(120, engine.highScore)
     }
+
+    @Test
+    fun usingYayaCheatFlagsRunAsIneligibleForLeaderboardAndResetsOnNewRun() {
+        val engine = FlappyGameEngine(random = Random(66))
+        engine.startGame(withInitialFlap = false)
+        assertFalse(engine.usedCheatThisRun)
+
+        // Fall into ground and revive using cheat code "yaya"
+        var ticks = 0
+        while (engine.phase == GamePhase.PLAYING && ticks < 200) {
+            engine.update(0.03f)
+            ticks++
+        }
+        assertEquals(GamePhase.QUIZ, engine.phase)
+        assertTrue(engine.submitQuizAnswer("  YaYa "))
+        assertTrue(engine.usedCheatThisRun)
+        assertEquals(GamePhase.COUNTDOWN, engine.phase)
+
+        // Complete countdown & answer next question legitimately — flag MUST remain true for the run!
+        while (engine.phase == GamePhase.COUNTDOWN) engine.update(0.03f)
+        while (engine.immune && engine.phase == GamePhase.PLAYING) engine.update(0.03f)
+        ticks = 0
+        while (engine.phase == GamePhase.PLAYING && ticks < 200) {
+            engine.update(0.03f)
+            ticks++
+        }
+        assertEquals(GamePhase.QUIZ, engine.phase)
+        assertTrue(engine.submitQuizAnswer(engine.currentQuestion!!.primaryAnswer))
+        assertTrue(engine.usedCheatThisRun)
+
+        // Starting a new run resets the flag cleanly
+        engine.startGame(withInitialFlap = false)
+        assertFalse(engine.usedCheatThisRun)
+
+        // Returning to menu also resets the flag cleanly
+        ticks = 0
+        while (engine.phase == GamePhase.PLAYING && ticks < 200) {
+            engine.update(0.03f)
+            ticks++
+        }
+        assertEquals(GamePhase.QUIZ, engine.phase)
+        assertTrue(engine.submitQuizAnswer("yaya"))
+        assertTrue(engine.usedCheatThisRun)
+        engine.returnToMenu()
+        assertFalse(engine.usedCheatThisRun)
+    }
 }

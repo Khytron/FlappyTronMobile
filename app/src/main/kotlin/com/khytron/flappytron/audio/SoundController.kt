@@ -163,7 +163,14 @@ class SoundController(
             standbyLoopPlayer = null
             standbyBiomeIndex = -1
 
-            val nextPlayer = createPlayer(BIOME_BGM_RES_IDS[clamped]) ?: return@execute
+            val nextPlayer = createPlayer(BIOME_BGM_RES_IDS[clamped])
+            if (nextPlayer == null) {
+                releasePlayer(fadingOutPlayer)
+                fadingOutPlayer = null
+                fadingOutFactor = 0.0f
+                isCrossfading = false
+                return@execute
+            }
             startEqualPowerCrossfade(
                 incoming = nextPlayer,
                 steps = BIOME_CROSSFADE_STEPS,

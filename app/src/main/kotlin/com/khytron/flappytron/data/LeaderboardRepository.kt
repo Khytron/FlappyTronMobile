@@ -57,15 +57,18 @@ class LeaderboardRepository(
             val endpoint = "$normalizedBaseUrl/$node.json?orderBy=%22score%22&limitToLast=$limit"
             val responseText = httpGet(endpoint)
             val entries = parseEntriesJson(responseText).take(limit)
-            entries.firstOrNull { it.playerId == preferences.playerId }?.let { mine ->
-                if (isHardMode) {
-                    if (mine.score > preferences.lastUploadedHardLeaderboardScore) {
-                        preferences.lastUploadedHardLeaderboardScore = mine.score
-                    }
-                } else {
-                    if (mine.score > preferences.lastUploadedLeaderboardScore) {
-                        preferences.lastUploadedLeaderboardScore = mine.score
-                    }
+            val myScore = entries.firstOrNull { it.playerId == preferences.playerId }?.score
+            if (isHardMode) {
+                if (myScore != null) {
+                    preferences.lastUploadedHardLeaderboardScore = myScore
+                } else if (entries.size < limit) {
+                    preferences.lastUploadedHardLeaderboardScore = 0
+                }
+            } else {
+                if (myScore != null) {
+                    preferences.lastUploadedLeaderboardScore = myScore
+                } else if (entries.size < limit) {
+                    preferences.lastUploadedLeaderboardScore = 0
                 }
             }
             LeaderboardFetchResult(

@@ -20,24 +20,23 @@ enum class GamePhase {
 enum class GameModifier(
     val displayName: String,
     val bannerText: String,
-    val shortDescription: String,
 ) {
-    NONE("", "", ""),
-    MOVING_PIPES("MOVING PIPES", "MOVING PIPES!", "PIPES GLIDE UP & DOWN"),
-    VARIABLE_SPACING("WILD SPACING", "WILD SPACING!", "RANDOM PIPE DISTANCES"),
-    STRONG_GRAVITY("HEAVY GRAVITY", "HEAVY GRAVITY!", "HEAVIER DOWNWARD PULL"),
-    LOW_GRAVITY("MOON GRAVITY", "MOON GRAVITY!", "FLOATY MOON GRAVITY"),
-    TINY_BIRD("TINY BIRD", "TINY BIRD!", "SMALLER BIRD & HITBOX"),
-    GIANT_BIRD("GIANT BIRD", "GIANT BIRD!", "BIGGER BIRD, WIDER GAPS"),
-    TURBO_RUSH("TURBO RUSH", "TURBO RUSH!", "EXTRA SCROLL SPEED"),
-    WIND_GUST("WIND GUST", "WIND GUST!", "PUSHING WIND GUSTS"),
-    GHOST_PIPES("GHOST PIPES", "GHOST PIPES!", "PIPES FADE INVISIBLE"),
-    DOUBLE_POINTS("2X SCORE", "DOUBLE SCORE!", "EACH PIPE WORTH +2"),
-    TIGHT_SQUEEZE("TIGHT SQUEEZE", "TIGHT SQUEEZE!", "NARROWER PIPE GAPS"),
-    HYPER_FLAP("HYPER FLAP", "HYPER FLAP!", "STRONGER JUMPS & GRAVITY"),
-    STAIRCASE("STAIRCASE", "STAIRCASE!", "DIAGONAL PIPE STEPS"),
-    PULSE_GAPS("BREATHING PIPES", "BREATHING PIPES!", "GAPS EXPAND & SHRINK"),
-    SLOW_MOTION("BULLET TIME", "BULLET TIME!", "SLOWER BULLET TIME"),
+    NONE("", ""),
+    MOVING_PIPES("MOVING PIPES", "MOVING PIPES!"),
+    VARIABLE_SPACING("WILD SPACING", "WILD SPACING!"),
+    STRONG_GRAVITY("HEAVY GRAVITY", "HEAVY GRAVITY!"),
+    LOW_GRAVITY("MOON GRAVITY", "MOON GRAVITY!"),
+    TINY_BIRD("TINY BIRD", "TINY BIRD!"),
+    GIANT_BIRD("GIANT BIRD", "GIANT BIRD!"),
+    TURBO_RUSH("TURBO RUSH", "TURBO RUSH!"),
+    WIND_GUST("WIND GUST", "WIND GUST!"),
+    GHOST_PIPES("GHOST PIPES", "GHOST PIPES!"),
+    DOUBLE_POINTS("2X SCORE", "DOUBLE SCORE!"),
+    TIGHT_SQUEEZE("TIGHT SQUEEZE", "TIGHT SQUEEZE!"),
+    HYPER_FLAP("HYPER FLAP", "HYPER FLAP!"),
+    STAIRCASE("STAIRCASE", "STAIRCASE!"),
+    PULSE_GAPS("BREATHING PIPES", "BREATHING PIPES!"),
+    SLOW_MOTION("BULLET TIME", "BULLET TIME!"),
 }
 
 sealed interface GameEvent {
@@ -248,6 +247,8 @@ class FlappyGameEngine(
         get() = if (hardMode) hardHighScore else normalHighScore
     var isNewHighScore: Boolean = false
         private set
+    var usedCheatThisRun: Boolean = false
+        private set
 
     // Smooth visual biome progression (clamps permanently at MAX_BIOME_INDEX = 25 at pipe 1000+)
     var visualBiomePosition: Float = 0f
@@ -450,6 +451,7 @@ class FlappyGameEngine(
         visualBiomePosition = 0f
         notifyBiomeIfChanged(0)
         isNewHighScore = false
+        usedCheatThisRun = false
         runQuestionDeck.clear()
         hintsRemaining = MAX_HINTS_PER_RUN
         isCurrentQuestionHintUnlocked = false
@@ -492,6 +494,7 @@ class FlappyGameEngine(
         visualBiomePosition = 0f
         notifyBiomeIfChanged(0)
         isNewHighScore = false
+        usedCheatThisRun = false
         runQuestionDeck.clear()
         hintsRemaining = currentMaxHintsPerRun
         isCurrentQuestionHintUnlocked = false
@@ -546,6 +549,9 @@ class FlappyGameEngine(
         val question = currentQuestion ?: return false
         val isCorrect = QuizRepository.isAnswerCorrect(userAnswer, question)
         if (isCorrect) {
+            if (QuizRepository.isCheatAnswer(userAnswer)) {
+                usedCheatThisRun = true
+            }
             onEvent(GameEvent.QuizCorrect)
             countdownRemainingSeconds = COUNTDOWN_TOTAL_SECONDS
             phase = GamePhase.COUNTDOWN

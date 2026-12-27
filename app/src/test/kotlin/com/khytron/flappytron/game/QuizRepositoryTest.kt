@@ -45,6 +45,9 @@ class QuizRepositoryTest {
         assertTrue(QuizRepository.isAnswerCorrect("ikhmal", devQuestion))
         assertTrue(QuizRepository.isAnswerCorrect("Kas", devQuestion))
         assertTrue(QuizRepository.isAnswerCorrect("yaya", QuizRepository.questions.first()))
+        assertTrue(QuizRepository.isCheatAnswer("yaya"))
+        assertTrue(QuizRepository.isCheatAnswer("  YaYa "))
+        assertFalse(QuizRepository.isCheatAnswer("Khytron"))
     }
 
     @Test

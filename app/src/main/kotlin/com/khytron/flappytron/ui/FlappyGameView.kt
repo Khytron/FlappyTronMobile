@@ -743,6 +743,7 @@ class FlappyGameView(
     }
 
     private fun updateBirdJuice(dt: Float) {
+        if (engine.phase == GamePhase.PAUSED) return
         if (engine.phase == GamePhase.MENU || engine.phase == GamePhase.COUNTDOWN) {
             groundSquashTimer = 0f
             groundCrackTimer = 0f

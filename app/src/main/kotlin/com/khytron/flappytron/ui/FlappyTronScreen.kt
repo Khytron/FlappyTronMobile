@@ -1,6 +1,7 @@
 package com.khytron.flappytron.ui
 
 import android.graphics.BitmapFactory
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
@@ -224,8 +225,11 @@ fun FlappyTronScreen(
         coroutineScope.launch {
             val fetched = repo.fetchTopScores(isHardMode = forHardMode)
             leaderboardData = fetched
-            fetched.entries.firstOrNull { it.playerId == currentPlayerId }?.let { mine ->
-                onUploadedScoreUpdated(forHardMode, mine.score)
+            val myEntry = fetched.entries.firstOrNull { it.playerId == currentPlayerId }
+            if (myEntry != null) {
+                onUploadedScoreUpdated(forHardMode, myEntry.score)
+            } else if (fetched.isGlobalCloud && fetched.entries.size < 50) {
+                onUploadedScoreUpdated(forHardMode, 0)
             }
             leaderboardLoading = false
         }
@@ -279,6 +283,17 @@ fun FlappyTronScreen(
     val safeTopInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout)
     val anyModalOpen = showLeaderboardDialog || showUploadDialog || showFlashcardsDialog || showHardModeLockedDialog
     val activeModeUploadedScore = if (hardModeEnabled) lastUploadedHardLbScore else lastUploadedNormalLbScore
+
+    // Cleanly dismiss topmost open modal on Android Back press instead of closing the app
+    BackHandler(enabled = anyModalOpen || showHintDialog) {
+        when {
+            showHintDialog -> showHintDialog = false
+            showUploadDialog && !uploadSubmitting -> showUploadDialog = false
+            showHardModeLockedDialog -> showHardModeLockedDialog = false
+            showFlashcardsDialog -> showFlashcardsDialog = false
+            showLeaderboardDialog -> showLeaderboardDialog = false
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -435,6 +450,7 @@ fun FlappyTronScreen(
                     lastUploadedLeaderboardScore = activeModeUploadedScore,
                     isNewHighScore = engine.isNewHighScore,
                     isUsingDefaultDeck = engine.isUsingDefaultDeck,
+                    usedCheatThisRun = engine.usedCheatThisRun,
                     hasUploadedPb = hasUploadedCurrentPb,
                     revealedAnswer = engine.lastRevealedAnswer,
                     pixelFont = pixelFont,
@@ -477,6 +493,8 @@ fun FlappyTronScreen(
                     val repo = leaderboardRepository
                     if (!engine.isUsingDefaultDeck) {
                         uploadError = "Switch to Default deck to upload score."
+                    } else if (engine.usedCheatThisRun) {
+                        uploadError = "Cheated runs cannot be uploaded."
                     } else if (repo == null) {
                         uploadError = "Leaderboard unavailable."
                     } else if (!LeaderboardRepository.isValidPlayerName(uploadPlayerName)) {
@@ -619,27 +637,15 @@ private fun CenterWarningAlert(
                 modifier = Modifier
                     .background(Color(0xCC2F241C), RoundedCornerShape(6.dp))
                     .border(2.dp, ArcadeGold, RoundedCornerShape(6.dp))
-                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = upcomingModifier.displayName,
-                        fontFamily = pixelFont,
-                        fontSize = 16.sp,
-                        color = ArcadeGold,
-                        textAlign = TextAlign.Center,
-                    )
-                    if (upcomingModifier.shortDescription.isNotBlank()) {
-                        Text(
-                            text = upcomingModifier.shortDescription,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp,
-                            color = Color.White,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                }
+                Text(
+                    text = upcomingModifier.displayName,
+                    fontFamily = pixelFont,
+                    fontSize = 16.sp,
+                    color = ArcadeGold,
+                    textAlign = TextAlign.Center,
+                )
             }
         }
     }
@@ -1362,6 +1368,7 @@ private fun GameOverOverlay(
     lastUploadedLeaderboardScore: Int,
     isNewHighScore: Boolean,
     isUsingDefaultDeck: Boolean,
+    usedCheatThisRun: Boolean,
     hasUploadedPb: Boolean,
     revealedAnswer: String,
     pixelFont: FontFamily,
@@ -1487,6 +1494,26 @@ private fun GameOverOverlay(
                             fontSize = 11.sp,
                             lineHeight = 16.sp,
                             color = FlappyDarkText,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                } else if (usedCheatThisRun) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(PanelInset, RoundedCornerShape(6.dp))
+                            .border(2.dp, ArcadeCoral, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "Cheat code used this run — not eligible for Leaderboard.",
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp,
+                            color = ArcadeCoral,
                             textAlign = TextAlign.Center,
                         )
                     }
