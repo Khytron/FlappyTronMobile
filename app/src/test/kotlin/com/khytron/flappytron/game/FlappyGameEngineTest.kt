@@ -100,6 +100,35 @@ class FlappyGameEngineTest {
     }
 
     @Test
+    fun speedIncreasesEveryFivePointsAndResetsOnNewRun() {
+        val engine = FlappyGameEngine(random = Random(42))
+        engine.startGame()
+        val initialSpeed = engine.currentPipeSpeed
+
+        var steps = 0
+        while (engine.score < 5 && steps < 900) {
+            if (engine.phase == GamePhase.PLAYING) {
+                val targetY = engine.pipes.firstOrNull { !it.scored }?.y ?: 0f
+                if (engine.birdY < targetY - 0.15f && engine.birdVelocityY < 0.5f) {
+                    engine.flap()
+                }
+                engine.update(0.03f)
+            }
+            steps++
+        }
+
+        assertEquals(5, engine.score)
+        assertTrue(
+            "Expected speed (${engine.currentPipeSpeed}) to exceed initialSpeed ($initialSpeed)",
+            engine.currentPipeSpeed > initialSpeed,
+        )
+        assertEquals("SPEED UP!", engine.statusBannerText)
+
+        engine.startGame()
+        assertEquals(initialSpeed, engine.currentPipeSpeed, 0.001f)
+    }
+
+    @Test
     fun wrongQuizAnswerTriggersGameOverAndRevealsAnswer() {
         val events = mutableListOf<GameEvent>()
         val engine = FlappyGameEngine(random = Random(4)) { events += it }

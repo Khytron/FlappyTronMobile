@@ -73,8 +73,9 @@ class FlappyGameEngine(
         const val PIPE_SPAWN_MAX_Y = 1.0f
         const val PIPE_VERTICAL_AMPLITUDE = 1.6f
         const val PIPE_VERTICAL_FREQUENCY = 3.0f
-        const val PIPES_PER_SPEED_STEP = 10
+        const val PIPES_PER_SPEED_STEP = 5
         const val PIPES_PER_MOVABLE_TOGGLE = 15
+        const val STATUS_BANNER_DURATION = 1.6f
 
         // Original GameManager.cs revive & countdown timings
         const val IMMUNE_DURATION = 0.6f
@@ -108,6 +109,13 @@ class FlappyGameEngine(
         private set
     var highScore: Int = initialHighScore
         private set
+    var isNewHighScore: Boolean = false
+        private set
+
+    // Brief on-screen arcade milestone banner (e.g. "SPEED UP!", "MOVING PIPES!")
+    var statusBannerText: String? = null
+        private set
+    private var statusBannerTimer: Float = 0f
 
     // Immunity after quiz revive
     var immune: Boolean = false
@@ -145,14 +153,22 @@ class FlappyGameEngine(
         get() = max(1, min(3, kotlin.math.ceil(countdownRemainingSeconds.toDouble()).toInt()))
 
     // Adaptive horizontal speed & spawn cadence so portrait mobile matches desktop rhythm
-    private val basePipeSpeed: Float
+    val basePipeSpeed: Float
         get() = if (worldWidth >= 10f) 5.0f else 3.8f
     private val maxPipeSpeed: Float
-        get() = if (worldWidth >= 10f) 10.0f else 6.8f
+        get() = if (worldWidth >= 10f) 10.5f else 7.8f
     private val speedStep: Float
-        get() = if (worldWidth >= 10f) 1.0f else 0.6f
+        get() = if (worldWidth >= 10f) 0.75f else 0.5f
+    val speedMultiplier: Float
+        get() = (currentPipeSpeed / basePipeSpeed).coerceAtLeast(1f)
     private val pipeSpawnInterval: Float
-        get() = if (worldWidth >= 10f) 1.0f else 1.32f
+        get() {
+            // Keep pipe spacing lively as speed ramps up without becoming impossible
+            val baseInterval = if (worldWidth >= 10f) 1.0f else 1.32f
+            val minInterval = if (worldWidth >= 10f) 0.68f else 0.88f
+            val speedRatio = (currentPipeSpeed / basePipeSpeed).coerceAtLeast(1f)
+            return (baseInterval / (1f + (speedRatio - 1f) * 0.55f)).coerceAtLeast(minInterval)
+        }
 
     init {
         resetToMenuState()
@@ -210,11 +226,14 @@ class FlappyGameEngine(
         pipesPassedOffscreen = 0
         isPipesMovable = false
         spawnTimer = 0f
+        statusBannerText = null
+        statusBannerTimer = 0f
     }
 
     fun startGame() {
         onEvent(GameEvent.Swoosh)
         score = 0
+        isNewHighScore = false
         birdX = targetPlayingBirdX()
         birdY = 0f
         birdVelocityY = 0f
@@ -268,8 +287,14 @@ class FlappyGameEngine(
     private fun updateHighScoreIfNeeded() {
         if (score > highScore) {
             highScore = score
+            isNewHighScore = true
             onEvent(GameEvent.HighScoreUpdated(highScore))
         }
+    }
+
+    private fun showStatusBanner(message: String) {
+        statusBannerText = message
+        statusBannerTimer = STATUS_BANNER_DURATION
     }
 
     fun update(rawDeltaSeconds: Float) {
@@ -284,6 +309,7 @@ class FlappyGameEngine(
             GamePhase.PLAYING -> {
                 advanceWingAnimation(dt)
                 updateImmunity(dt)
+                updateStatusBanner(dt)
                 updateParallax(dt)
                 updateBirdPhysics(dt)
                 updatePipes(dt)
@@ -320,6 +346,16 @@ class FlappyGameEngine(
             if (immuneTimer <= 0f) {
                 immuneTimer = 0f
                 immune = false
+            }
+        }
+    }
+
+    private fun updateStatusBanner(dt: Float) {
+        if (statusBannerTimer > 0f) {
+            statusBannerTimer -= dt
+            if (statusBannerTimer <= 0f) {
+                statusBannerTimer = 0f
+                statusBannerText = null
             }
         }
     }
@@ -363,13 +399,30 @@ class FlappyGameEngine(
                 pipe.scored = true
                 score++
                 onEvent(GameEvent.Score)
+                onScoreMilestone(score)
             }
 
-            // Remove offscreen pipe and apply Pipes.cs difficulty milestones
+            // Remove offscreen pipe
             if (pipe.x < despawnLeftX) {
                 iterator.remove()
-                onPipeDespawned()
+                pipesPassedOffscreen++
             }
+        }
+    }
+
+    private fun onScoreMilestone(newScore: Int) {
+        // Increase pipe speed every 5 points up to maxSpeed so progression is clearly felt
+        if (newScore % PIPES_PER_SPEED_STEP == 0) {
+            if (currentPipeSpeed < maxPipeSpeed) {
+                currentPipeSpeed = min(maxPipeSpeed, currentPipeSpeed + speedStep)
+                showStatusBanner("SPEED UP!")
+            }
+        }
+
+        // Toggle moving vertical pipes every 15 points (from original Pipes.cs)
+        if (newScore % PIPES_PER_MOVABLE_TOGGLE == 0) {
+            isPipesMovable = !isPipesMovable
+            showStatusBanner(if (isPipesMovable) "MOVING PIPES!" else "STEADY PIPES!")
         }
     }
 
@@ -391,32 +444,6 @@ class FlappyGameEngine(
                 randomDir = randomDir,
             )
         )
-    }
-
-    private fun onPipeDespawned() {
-        pipesPassedOffscreen++
-
-        // Toggle moving pipes every 15 pipes (from Pipes.cs)
-        if (pipesPassedOffscreen % PIPES_PER_MOVABLE_TOGGLE == 0) {
-            isPipesMovable = !isPipesMovable
-        }
-
-        // Oscillate speed every 10 pipes (from Pipes.cs)
-        if (pipesPassedOffscreen % PIPES_PER_SPEED_STEP == 0) {
-            if (increasingSpeed) {
-                if (currentPipeSpeed < maxPipeSpeed) {
-                    currentPipeSpeed = min(maxPipeSpeed, currentPipeSpeed + speedStep)
-                } else {
-                    increasingSpeed = false
-                }
-            } else {
-                if (currentPipeSpeed > basePipeSpeed) {
-                    currentPipeSpeed = max(basePipeSpeed, currentPipeSpeed - speedStep)
-                } else {
-                    increasingSpeed = true
-                }
-            }
-        }
     }
 
     private fun checkCollisions() {
