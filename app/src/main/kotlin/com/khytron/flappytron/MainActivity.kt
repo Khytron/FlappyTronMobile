@@ -10,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
@@ -60,6 +61,7 @@ class MainActivity : ComponentActivity() {
             initialHighScore = preferences.highScore,
             onEvent = ::handleGameEvent,
         )
+        gameEngine.setHardMode(preferences.hardModeEnabled)
         val initialActiveDeck = flashcardRepository.getActiveDeck()
         gameEngine.setQuizQuestions(
             questions = initialActiveDeck.questions,
@@ -69,6 +71,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             var sfxVolumeStateIndex by remember { mutableIntStateOf(soundController.sfxVolumeStateIndex) }
             var musicVolumeStateIndex by remember { mutableIntStateOf(soundController.musicVolumeStateIndex) }
+            var hardModeEnabled by remember { mutableStateOf(preferences.hardModeEnabled) }
+            var lastUploadedLeaderboardScore by remember { mutableIntStateOf(preferences.lastUploadedLeaderboardScore) }
             val lifecycleOwner = LocalLifecycleOwner.current
 
             DisposableEffect(lifecycleOwner) {
@@ -103,8 +107,22 @@ class MainActivity : ComponentActivity() {
                 sfxVolumeStateIndex = sfxVolumeStateIndex,
                 currentPlayerId = preferences.playerId,
                 savedPlayerName = preferences.playerName,
+                hardModeEnabled = hardModeEnabled,
+                lastUploadedLeaderboardScore = lastUploadedLeaderboardScore,
                 leaderboardRepository = leaderboardRepository,
                 flashcardRepository = flashcardRepository,
+                onToggleHardMode = {
+                    val next = !hardModeEnabled
+                    hardModeEnabled = next
+                    preferences.hardModeEnabled = next
+                    gameEngine.setHardMode(next)
+                },
+                onUploadedScoreUpdated = { uploadedScore ->
+                    if (uploadedScore > lastUploadedLeaderboardScore) {
+                        lastUploadedLeaderboardScore = uploadedScore
+                        preferences.lastUploadedLeaderboardScore = uploadedScore
+                    }
+                },
                 onActiveDeckChanged = {
                     val activeDeck = flashcardRepository.getActiveDeck()
                     gameEngine.setQuizQuestions(
@@ -142,6 +160,7 @@ class MainActivity : ComponentActivity() {
             GameEvent.Flap -> soundController.playFlap()
             GameEvent.Score -> Unit // Score ding removed per user request
             GameEvent.Hit -> soundController.playHit()
+            GameEvent.GroundHit -> soundController.playGroundHit()
             GameEvent.Death -> soundController.playDeath()
             GameEvent.QuizCorrect -> soundController.playQuizCorrect()
             GameEvent.Swoosh -> soundController.playSwoosh()

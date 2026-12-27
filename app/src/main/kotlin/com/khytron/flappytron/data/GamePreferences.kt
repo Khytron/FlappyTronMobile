@@ -60,6 +60,18 @@ class GamePreferences(context: Context) {
             prefs.edit { putString(KEY_ACTIVE_FLASHCARD_DECK_ID, value) }
         }
 
+    var lastUploadedLeaderboardScore: Int
+        get() = prefs.getInt(KEY_LAST_UPLOADED_LB_SCORE, 0)
+        set(value) {
+            prefs.edit { putInt(KEY_LAST_UPLOADED_LB_SCORE, value) }
+        }
+
+    var hardModeEnabled: Boolean
+        get() = prefs.getBoolean(KEY_HARD_MODE, false)
+        set(value) {
+            prefs.edit { putBoolean(KEY_HARD_MODE, value) }
+        }
+
     companion object {
         private const val PREFS_NAME = "flappytron_prefs"
         private const val KEY_HIGH_SCORE = "high_score"
@@ -70,6 +82,8 @@ class GamePreferences(context: Context) {
         private const val KEY_LOCAL_LEADERBOARD = "local_leaderboard_json"
         private const val KEY_CUSTOM_FLASHCARDS = "custom_flashcards_json"
         private const val KEY_ACTIVE_FLASHCARD_DECK_ID = "active_flashcard_deck_id"
+        private const val KEY_LAST_UPLOADED_LB_SCORE = "last_uploaded_lb_score"
+        private const val KEY_HARD_MODE = "hard_mode_enabled"
         const val DEFAULT_FLASHCARD_DECK_ID = "default_science"
         const val DEFAULT_VOLUME_STATE = 3 // High (1.0f)
     }

@@ -30,6 +30,7 @@ class SoundController(
     private val soundPool: SoundPool
     private val flapId: Int
     private val hitId: Int
+    private val groundHitId: Int
     private val deathId: Int
     private val quizCorrectId: Int
     private val swooshId: Int
@@ -80,6 +81,7 @@ class SoundController(
 
         flapId = soundPool.load(appContext, R.raw.sfx_flap, 1)
         hitId = soundPool.load(appContext, R.raw.sfx_hit, 1)
+        groundHitId = soundPool.load(appContext, R.raw.sfx_ground_hit, 1)
         deathId = soundPool.load(appContext, R.raw.sfx_death, 1)
         quizCorrectId = soundPool.load(appContext, R.raw.sfx_quiz_correct, 1)
         swooshId = soundPool.load(appContext, R.raw.sfx_swooshing, 1)
@@ -271,6 +273,7 @@ class SoundController(
 
     fun playFlap() = playSfx(flapId, gainScale = 0.85f)
     fun playHit() = playSfx(hitId, gainScale = 1.0f)
+    fun playGroundHit() = playSfx(groundHitId, gainScale = 0.78f)
     fun playDeath() = playSfx(deathId, gainScale = 1.0f)
     fun playQuizCorrect() = playSfx(quizCorrectId, gainScale = 0.95f)
     fun playSwoosh() = playSfx(swooshId, gainScale = 0.9f)

@@ -184,6 +184,10 @@ class FlappyGameView(
     private var shakeTimer = 0f
     private var lastFlapEventId = engine.flapEventId
     private var lastHitEventId = engine.hitEventId
+    private var lastGroundHitEventId = engine.groundHitEventId
+    private var groundSquashTimer = 0f
+    private var groundCrackTimer = 0f
+    private var groundCrackWorldX = 0f
 
     init {
         val res = context.resources
@@ -501,10 +505,13 @@ class FlappyGameView(
             gx += groundPixelW
         }
 
-        // 4b. Zero-allocation feather puffs & collision spark particles
+        // 4b. Subtle pixel floor crack after slamming into the ground
+        drawGroundCrack(canvas, centerX, groundTopScreenY, ppu)
+
+        // 4c. Zero-allocation feather puffs, ground-skid dust & collision spark particles
         drawJuiceParticles(canvas, centerX, centerY, ppu)
 
-        // 5. Bird sprite (with smooth velocity-based pitch tilt)
+        // 5. Bird sprite (with smooth velocity-based pitch tilt & subtle ground-slam squash)
         val birdCenterX = centerX + engine.birdX * ppu
         val birdCenterY = centerY - engine.birdY * ppu
         val birdScale = engine.effectiveBirdScale
@@ -528,6 +535,10 @@ class FlappyGameView(
         val frame = birdFrames[engine.wingFrameIndex.coerceIn(0, birdFrames.lastIndex)]
         dstRect.set(birdLeft, birdTop, birdLeft + birdW, birdTop + birdH)
         canvas.save()
+        if (groundSquashTimer > 0f) {
+            val sq = (groundSquashTimer / GROUND_SQUASH_DURATION).coerceIn(0f, 1f)
+            canvas.scale(1f + 0.28f * sq, 1f - 0.28f * sq, birdCenterX, birdCenterY)
+        }
         canvas.rotate(birdTiltDeg, birdCenterX, birdCenterY)
         canvas.drawBitmap(frame, null, dstRect, spritePaint)
         canvas.restore()
@@ -732,6 +743,11 @@ class FlappyGameView(
     }
 
     private fun updateBirdJuice(dt: Float) {
+        if (engine.phase == GamePhase.MENU || engine.phase == GamePhase.COUNTDOWN) {
+            groundSquashTimer = 0f
+            groundCrackTimer = 0f
+        }
+
         // Detect new flap -> spawn 5 soft feather/air-puff pixels behind bird
         if (engine.flapEventId != lastFlapEventId) {
             lastFlapEventId = engine.flapEventId
@@ -752,8 +768,33 @@ class FlappyGameView(
             }
         }
 
-        // Detect new hit -> micro screen-shake + 12 radial impact sparks/dust
-        if (engine.hitEventId != lastHitEventId) {
+        // Detect ground slam -> subtle bird squash, floor crack & horizontal ground-skid dust!
+        if (engine.groundHitEventId != lastGroundHitEventId) {
+            lastGroundHitEventId = engine.groundHitEventId
+            lastHitEventId = engine.hitEventId
+            shakeTimer = SHAKE_DURATION
+            groundSquashTimer = GROUND_SQUASH_DURATION
+            groundCrackTimer = GROUND_CRACK_DURATION
+            groundCrackWorldX = engine.birdX
+            birdTiltDeg = 18f
+            for (i in 0 until 10) {
+                val side = if (i % 2 == 0) -1f else 1f
+                val p = nextJuiceParticle()
+                p.x = engine.birdX + side * (0.06f + (i / 2) * 0.05f)
+                p.y = FlappyGameEngine.GROUND_TOP_Y + 0.08f
+                p.vx = side * (1.4f + (i % 4) * 0.55f)
+                p.vy = 0.55f + (i % 3) * 0.42f
+                p.age = 0f
+                p.maxAge = 0.42f + (i % 3) * 0.07f
+                p.sizePx = if (i % 3 == 0) 9f else 6f
+                p.colorRgb = when (i % 3) {
+                    0 -> 0xE8DFC0
+                    1 -> 0xCBB994
+                    else -> 0xFFFFFF
+                }
+            }
+        } else if (engine.hitEventId != lastHitEventId) {
+            // Detect pipe/ceiling hit -> micro screen-shake + 12 radial impact sparks/dust
             lastHitEventId = engine.hitEventId
             shakeTimer = SHAKE_DURATION
             for (i in 0 until 12) {
@@ -783,6 +824,7 @@ class FlappyGameView(
             else -> {
                 val vy = engine.birdVelocityY
                 when {
+                    groundSquashTimer > 0f -> 18f
                     vy >= 0f -> (-24f * (vy / 5f).coerceIn(0.35f, 1.0f))
                     vy > -1.2f -> (vy / -1.2f) * 8f
                     else -> ((vy + 1.2f) / -6.5f).coerceIn(0f, 1f) * 62f + 8f
@@ -794,6 +836,12 @@ class FlappyGameView(
 
         if (shakeTimer > 0f) {
             shakeTimer = (shakeTimer - dt).coerceAtLeast(0f)
+        }
+        if (groundSquashTimer > 0f) {
+            groundSquashTimer = (groundSquashTimer - dt).coerceAtLeast(0f)
+        }
+        if (groundCrackTimer > 0f) {
+            groundCrackTimer = (groundCrackTimer - dt).coerceAtLeast(0f)
         }
 
         for (i in juiceParticles.indices) {
@@ -826,7 +874,28 @@ class FlappyGameView(
         }
     }
 
+    private fun drawGroundCrack(canvas: Canvas, centerX: Float, groundTopY: Float, ppu: Float) {
+        if (groundCrackTimer <= 0f) return
+        val fade = (groundCrackTimer / 0.5f).coerceIn(0f, 1f)
+        val alpha = (fade * 215f).roundToInt().coerceIn(0, 255)
+        val cx = centerX + groundCrackWorldX * ppu
+        solidPaint.color = (alpha shl 24) or 0x2F241C
+        // Crisp pixel crater seam + jagged crack branches on the floor surface
+        canvas.drawRect(cx - 26f, groundTopY - 1f, cx + 26f, groundTopY + 5f, solidPaint)
+        canvas.drawRect(cx - 18f, groundTopY + 5f, cx - 10f, groundTopY + 13f, solidPaint)
+        canvas.drawRect(cx - 10f, groundTopY + 13f, cx - 4f, groundTopY + 21f, solidPaint)
+        canvas.drawRect(cx + 8f, groundTopY + 5f, cx + 16f, groundTopY + 12f, solidPaint)
+        canvas.drawRect(cx + 16f, groundTopY + 12f, cx + 22f, groundTopY + 19f, solidPaint)
+        canvas.drawRect(cx - 3f, groundTopY + 5f, cx + 3f, groundTopY + 17f, solidPaint)
+        // Small displaced earth chips flanking the crack
+        solidPaint.color = ((alpha * 0.8f).roundToInt() shl 24) or 0x7A6648
+        canvas.drawRect(cx - 33f, groundTopY - 4f, cx - 27f, groundTopY + 1f, solidPaint)
+        canvas.drawRect(cx + 28f, groundTopY - 5f, cx + 34f, groundTopY + 1f, solidPaint)
+    }
+
     companion object {
         private const val SHAKE_DURATION = 0.22f
+        private const val GROUND_SQUASH_DURATION = 0.36f
+        private const val GROUND_CRACK_DURATION = 1.8f
     }
 }

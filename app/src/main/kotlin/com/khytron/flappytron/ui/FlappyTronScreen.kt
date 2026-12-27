@@ -94,6 +94,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -169,8 +170,12 @@ fun FlappyTronScreen(
     sfxVolumeStateIndex: Int,
     currentPlayerId: String = "",
     savedPlayerName: String = "",
+    hardModeEnabled: Boolean = false,
+    lastUploadedLeaderboardScore: Int = 0,
     leaderboardRepository: LeaderboardRepository? = null,
     flashcardRepository: FlashcardRepository? = null,
+    onToggleHardMode: () -> Unit = {},
+    onUploadedScoreUpdated: (Int) -> Unit = {},
     onActiveDeckChanged: () -> Unit = {},
     onCycleMusicVolume: () -> Unit,
     onCycleSfxVolume: () -> Unit,
@@ -212,7 +217,11 @@ fun FlappyTronScreen(
         val repo = leaderboardRepository ?: return
         leaderboardLoading = true
         coroutineScope.launch {
-            leaderboardData = repo.fetchTopScores()
+            val fetched = repo.fetchTopScores()
+            leaderboardData = fetched
+            fetched.entries.firstOrNull { it.playerId == currentPlayerId }?.let { mine ->
+                onUploadedScoreUpdated(mine.score)
+            }
             leaderboardLoading = false
         }
     }
@@ -308,11 +317,14 @@ fun FlappyTronScreen(
             score = observedScore,
             highScore = observedHighScore,
             speedMultiplier = observedSpeedMultiplier,
+            maxSpeedMultiplier = engine.currentMaxSpeedMultiplier,
+            hardModeEnabled = hardModeEnabled,
             activeModifier = observedModifier,
             musicVolumeStateIndex = musicVolumeStateIndex,
             sfxVolumeStateIndex = sfxVolumeStateIndex,
             pixelFont = pixelFont,
             onExitClick = onExitApp,
+            onToggleHardMode = onToggleHardMode,
             onLeaderboardClick = {
                 showLeaderboardDialog = true
                 refreshLeaderboard()
@@ -399,6 +411,7 @@ fun FlappyTronScreen(
                 GameOverOverlay(
                     score = observedScore,
                     highScore = observedHighScore,
+                    lastUploadedLeaderboardScore = lastUploadedLeaderboardScore,
                     isNewHighScore = engine.isNewHighScore,
                     isUsingDefaultDeck = engine.isUsingDefaultDeck,
                     hasUploadedPb = hasUploadedCurrentPb,
@@ -453,6 +466,7 @@ fun FlappyTronScreen(
                             uploadSubmitting = false
                             result.onSuccess { fetched ->
                                 hasUploadedCurrentPb = true
+                                onUploadedScoreUpdated(observedHighScore)
                                 leaderboardData = fetched
                                 showUploadDialog = false
                                 showLeaderboardDialog = true
@@ -556,16 +570,29 @@ private fun CenterWarningAlert(
 
             Box(
                 modifier = Modifier
-                    .background(Color(0xBB2F241C), RoundedCornerShape(6.dp))
+                    .background(Color(0xCC2F241C), RoundedCornerShape(6.dp))
                     .border(2.dp, ArcadeGold, RoundedCornerShape(6.dp))
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
             ) {
-                Text(
-                    text = upcomingModifier.displayName,
-                    fontFamily = pixelFont,
-                    fontSize = 16.sp,
-                    color = ArcadeGold,
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = upcomingModifier.displayName,
+                        fontFamily = pixelFont,
+                        fontSize = 16.sp,
+                        color = ArcadeGold,
+                        textAlign = TextAlign.Center,
+                    )
+                    if (upcomingModifier.shortDescription.isNotBlank()) {
+                        Text(
+                            text = upcomingModifier.shortDescription,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp,
+                            color = Color.White,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
             }
         }
     }
@@ -617,11 +644,14 @@ private fun TopHudOverlay(
     score: Int,
     highScore: Int,
     speedMultiplier: Float,
+    maxSpeedMultiplier: Float,
+    hardModeEnabled: Boolean,
     activeModifier: GameModifier,
     musicVolumeStateIndex: Int,
     sfxVolumeStateIndex: Int,
     pixelFont: FontFamily,
     onExitClick: () -> Unit,
+    onToggleHardMode: () -> Unit,
     onLeaderboardClick: () -> Unit,
     onFlashcardsClick: () -> Unit,
     onPauseClick: () -> Unit,
@@ -720,24 +750,46 @@ private fun TopHudOverlay(
                 )
             }
 
-            if (phase == GamePhase.PLAYING && speedMultiplier > 1.05f) {
-                val speedLabel = if (speedMultiplier >= FlappyGameEngine.MAX_SPEED_MULTIPLIER - 0.01f) {
-                    "SPD 1.7X MAX"
-                } else {
-                    String.format(Locale.US, "SPD %.1fX", speedMultiplier)
-                }
-                Box(
-                    modifier = Modifier
-                        .background(ArcadeAmber, RoundedCornerShape(4.dp))
-                        .border(2.dp, PanelBorder, RoundedCornerShape(4.dp))
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
+            if (phase == GamePhase.PLAYING && (speedMultiplier > 1.05f || hardModeEnabled)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = speedLabel,
-                        fontFamily = pixelFont,
-                        fontSize = 13.sp,
-                        color = Color.White,
-                    )
+                    if (hardModeEnabled) {
+                        Box(
+                            modifier = Modifier
+                                .background(ArcadeCoral, RoundedCornerShape(4.dp))
+                                .border(2.dp, PanelBorder, RoundedCornerShape(4.dp))
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = "HARD",
+                                fontFamily = pixelFont,
+                                fontSize = 13.sp,
+                                color = Color.White,
+                            )
+                        }
+                    }
+                    if (speedMultiplier > 1.05f) {
+                        val speedLabel = if (speedMultiplier >= maxSpeedMultiplier - 0.01f) {
+                            String.format(Locale.US, "SPD %.1fX MAX", maxSpeedMultiplier)
+                        } else {
+                            String.format(Locale.US, "SPD %.1fX", speedMultiplier)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .background(ArcadeAmber, RoundedCornerShape(4.dp))
+                                .border(2.dp, PanelBorder, RoundedCornerShape(4.dp))
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = speedLabel,
+                                fontFamily = pixelFont,
+                                fontSize = 13.sp,
+                                color = Color.White,
+                            )
+                        }
+                    }
                 }
             }
 
@@ -758,27 +810,51 @@ private fun TopHudOverlay(
             }
         }
 
-        // Right: Framed retro High Score box
-        RetroHudBadge(
+        // Right: Framed retro High Score box + optional Hard Mode toggle on Menu
+        Column(
             modifier = Modifier.align(Alignment.TopEnd),
-            horizontalPadding = 10.dp,
-            verticalPadding = 5.dp,
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = "BEST",
-                    fontFamily = pixelFont,
-                    fontSize = 13.sp,
-                    color = ArcadeAmber,
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    text = highScore.toString(),
-                    fontFamily = pixelFont,
-                    fontSize = 24.sp,
-                    color = FlappyDarkText,
-                    textAlign = TextAlign.Center,
-                )
+            RetroHudBadge(
+                horizontalPadding = 10.dp,
+                verticalPadding = 5.dp,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "BEST",
+                        fontFamily = pixelFont,
+                        fontSize = 13.sp,
+                        color = ArcadeAmber,
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        text = highScore.toString(),
+                        fontFamily = pixelFont,
+                        fontSize = 24.sp,
+                        color = FlappyDarkText,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+
+            if (phase == GamePhase.MENU) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (hardModeEnabled) ArcadeCoral else PanelParchment)
+                        .border(2.5.dp, PanelBorder, RoundedCornerShape(6.dp))
+                        .clickable(onClick = onToggleHardMode)
+                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (hardModeEnabled) "HARD: ON" else "HARD: OFF",
+                        fontFamily = pixelFont,
+                        fontSize = 12.sp,
+                        color = if (hardModeEnabled) Color.White else FlappyDarkText,
+                    )
+                }
             }
         }
     }
@@ -1201,32 +1277,21 @@ private fun CountdownOverlay(
             .background(Color(0x33000000)),
         contentAlignment = Alignment.Center,
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .background(PanelParchment, RoundedCornerShape(4.dp))
-                    .border(2.dp, PanelBorder, RoundedCornerShape(4.dp))
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-            ) {
-                Text(
-                    text = "GET READY!",
-                    fontFamily = pixelFont,
-                    fontSize = 22.sp,
-                    color = ArcadeGreen,
-                )
-            }
-
-            PixelShadowText(
-                text = digit.toString(),
-                fontFamily = pixelFont,
-                fontSize = 132.sp,
-                color = ArcadeGold,
-                shadowColor = PanelBorder,
-            )
-        }
+        Text(
+            text = digit.toString(),
+            fontFamily = pixelFont,
+            fontSize = 140.sp,
+            color = ArcadeGold,
+            textAlign = TextAlign.Center,
+            style = TextStyle(
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                shadow = Shadow(
+                    color = PanelBorder,
+                    offset = Offset(6f, 8f),
+                    blurRadius = 0f,
+                ),
+            ),
+        )
     }
 }
 
@@ -1234,6 +1299,7 @@ private fun CountdownOverlay(
 private fun GameOverOverlay(
     score: Int,
     highScore: Int,
+    lastUploadedLeaderboardScore: Int,
     isNewHighScore: Boolean,
     isUsingDefaultDeck: Boolean,
     hasUploadedPb: Boolean,
@@ -1343,7 +1409,7 @@ private fun GameOverOverlay(
                     }
                 }
 
-                // Upload PB button whenever the player beats their personal best on the Default deck
+                // Upload to Leaderboard button whenever player's PB beats what's currently on the Leaderboard!
                 if (!isUsingDefaultDeck) {
                     Spacer(modifier = Modifier.height(14.dp))
                     Box(
@@ -1364,13 +1430,22 @@ private fun GameOverOverlay(
                             textAlign = TextAlign.Center,
                         )
                     }
-                } else if (isNewHighScore && highScore > 0) {
+                } else if (highScore > 0 && highScore > lastUploadedLeaderboardScore) {
                     Spacer(modifier = Modifier.height(14.dp))
                     RetroAccentButton(
-                        label = if (hasUploadedPb) "PB UPLOADED!" else "UPLOAD PB",
+                        label = "UPLOAD TO LB ($highScore)",
                         pixelFont = pixelFont,
-                        backgroundColor = if (hasUploadedPb) ArcadeGreen else ArcadeAmber,
-                        onClick = if (hasUploadedPb) onLeaderboardClick else onUploadPbClick,
+                        backgroundColor = ArcadeAmber,
+                        onClick = onUploadPbClick,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else if (hasUploadedPb) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    RetroAccentButton(
+                        label = "ON LEADERBOARD!",
+                        pixelFont = pixelFont,
+                        backgroundColor = ArcadeGreen,
+                        onClick = onLeaderboardClick,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

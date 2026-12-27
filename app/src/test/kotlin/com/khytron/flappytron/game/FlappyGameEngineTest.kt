@@ -91,7 +91,7 @@ class FlappyGameEngineTest {
 
         assertEquals(GamePhase.QUIZ, engine.phase)
         assertNotNull(engine.currentQuestion)
-        assertTrue(events.contains(GameEvent.Hit))
+        assertTrue(events.contains(GameEvent.GroundHit))
 
         val answer = engine.currentQuestion!!.primaryAnswer
         assertTrue(engine.submitQuizAnswer(answer))
@@ -481,5 +481,42 @@ class FlappyGameEngineTest {
         }
         assertEquals(GamePhase.QUIZ, engine.phase)
         assertEquals(initialHit + 1, engine.hitEventId)
+    }
+
+    @Test
+    fun hardModeRulesApplyFasterSpeedTighterGapAndOneHintAndGroundHitIncrements() {
+        val engine = FlappyGameEngine(random = Random(33))
+        engine.setHardMode(true)
+        assertTrue(engine.hardMode)
+        assertEquals(FlappyGameEngine.HARD_START_SPEED_MULTIPLIER, engine.speedMultiplier, 0.001f)
+        assertEquals(FlappyGameEngine.HARD_MAX_SPEED_MULTIPLIER, engine.currentMaxSpeedMultiplier, 0.001f)
+        assertEquals(FlappyGameEngine.HARD_MAX_HINTS_PER_RUN, engine.hintsRemaining)
+
+        engine.startGame(withInitialFlap = false)
+        assertEquals(1.2f, engine.speedMultiplier, 0.001f)
+        assertEquals(1, engine.hintsRemaining)
+
+        // Advance until first pipe spawns and verify tighter gap
+        var spawnTicks = 0
+        while (engine.pipes.isEmpty() && spawnTicks < 100) {
+            if (engine.birdY < 0f && engine.birdVelocityY < 0.5f) engine.flap()
+            engine.update(0.025f)
+            spawnTicks++
+        }
+        assertTrue(engine.pipes.isNotEmpty())
+        assertTrue(
+            "Expected tighter hard-mode gap < INITIAL_GAP_CLEARANCE, got ${engine.pipes.first().gapClearance}",
+            engine.pipes.first().gapClearance < FlappyGameEngine.INITIAL_GAP_CLEARANCE,
+        )
+
+        // Let bird fall to ground and verify groundHitEventId increments
+        val beforeGroundHit = engine.groundHitEventId
+        var fallTicks = 0
+        while (engine.phase == GamePhase.PLAYING && fallTicks < 200) {
+            engine.update(0.03f)
+            fallTicks++
+        }
+        assertEquals(GamePhase.QUIZ, engine.phase)
+        assertEquals(beforeGroundHit + 1, engine.groundHitEventId)
     }
 }

@@ -51,6 +51,11 @@ class LeaderboardRepository(
             val endpoint = "$normalizedBaseUrl/leaderboard.json?orderBy=%22score%22&limitToLast=$limit"
             val responseText = httpGet(endpoint)
             val entries = parseEntriesJson(responseText).take(limit)
+            entries.firstOrNull { it.playerId == preferences.playerId }?.let { mine ->
+                if (mine.score > preferences.lastUploadedLeaderboardScore) {
+                    preferences.lastUploadedLeaderboardScore = mine.score
+                }
+            }
             LeaderboardFetchResult(
                 entries = entries,
                 isGlobalCloud = true,
@@ -93,6 +98,9 @@ class LeaderboardRepository(
             )
 
             if (!isCloudConfigured) {
+                if (score > preferences.lastUploadedLeaderboardScore) {
+                    preferences.lastUploadedLeaderboardScore = score
+                }
                 return@withContext Result.success(
                     LeaderboardFetchResult(
                         entries = parseEntriesJson(preferences.localLeaderboardJson),
@@ -111,6 +119,9 @@ class LeaderboardRepository(
                 // PUT to /leaderboard/<playerId>.json replaces this player's old PB entry cleanly
                 val endpoint = "$normalizedBaseUrl/leaderboard/$playerId.json"
                 httpPut(endpoint, payload)
+                if (score > preferences.lastUploadedLeaderboardScore) {
+                    preferences.lastUploadedLeaderboardScore = score
+                }
                 Result.success(fetchTopScores())
             } catch (e: Exception) {
                 Result.failure(Exception("Upload failed. Check your internet connection.", e))

@@ -20,29 +20,31 @@ enum class GamePhase {
 enum class GameModifier(
     val displayName: String,
     val bannerText: String,
+    val shortDescription: String,
 ) {
-    NONE("", ""),
-    MOVING_PIPES("MOVING PIPES", "MOVING PIPES!"),
-    VARIABLE_SPACING("WILD SPACING", "WILD SPACING!"),
-    STRONG_GRAVITY("HEAVY GRAVITY", "HEAVY GRAVITY!"),
-    LOW_GRAVITY("MOON GRAVITY", "MOON GRAVITY!"),
-    TINY_BIRD("TINY BIRD", "TINY BIRD!"),
-    GIANT_BIRD("GIANT BIRD", "GIANT BIRD!"),
-    TURBO_RUSH("TURBO RUSH", "TURBO RUSH!"),
-    WIND_GUST("WIND GUST", "WIND GUST!"),
-    GHOST_PIPES("GHOST PIPES", "GHOST PIPES!"),
-    DOUBLE_POINTS("2X SCORE", "DOUBLE SCORE!"),
-    TIGHT_SQUEEZE("TIGHT SQUEEZE", "TIGHT SQUEEZE!"),
-    HYPER_FLAP("HYPER FLAP", "HYPER FLAP!"),
-    STAIRCASE("STAIRCASE", "STAIRCASE!"),
-    PULSE_GAPS("BREATHING PIPES", "BREATHING PIPES!"),
-    SLOW_MOTION("BULLET TIME", "BULLET TIME!"),
+    NONE("", "", ""),
+    MOVING_PIPES("MOVING PIPES", "MOVING PIPES!", "PIPES GLIDE UP & DOWN"),
+    VARIABLE_SPACING("WILD SPACING", "WILD SPACING!", "RANDOM PIPE DISTANCES"),
+    STRONG_GRAVITY("HEAVY GRAVITY", "HEAVY GRAVITY!", "HEAVIER DOWNWARD PULL"),
+    LOW_GRAVITY("MOON GRAVITY", "MOON GRAVITY!", "FLOATY MOON GRAVITY"),
+    TINY_BIRD("TINY BIRD", "TINY BIRD!", "SMALLER BIRD & HITBOX"),
+    GIANT_BIRD("GIANT BIRD", "GIANT BIRD!", "BIGGER BIRD, WIDER GAPS"),
+    TURBO_RUSH("TURBO RUSH", "TURBO RUSH!", "EXTRA SCROLL SPEED"),
+    WIND_GUST("WIND GUST", "WIND GUST!", "PUSHING WIND GUSTS"),
+    GHOST_PIPES("GHOST PIPES", "GHOST PIPES!", "PIPES FADE INVISIBLE"),
+    DOUBLE_POINTS("2X SCORE", "DOUBLE SCORE!", "EACH PIPE WORTH +2"),
+    TIGHT_SQUEEZE("TIGHT SQUEEZE", "TIGHT SQUEEZE!", "NARROWER PIPE GAPS"),
+    HYPER_FLAP("HYPER FLAP", "HYPER FLAP!", "STRONGER JUMPS & GRAVITY"),
+    STAIRCASE("STAIRCASE", "STAIRCASE!", "DIAGONAL PIPE STEPS"),
+    PULSE_GAPS("BREATHING PIPES", "BREATHING PIPES!", "GAPS EXPAND & SHRINK"),
+    SLOW_MOTION("BULLET TIME", "BULLET TIME!", "SLOWER BULLET TIME"),
 }
 
 sealed interface GameEvent {
     data object Flap : GameEvent
     data object Score : GameEvent
     data object Hit : GameEvent
+    data object GroundHit : GameEvent
     data object Death : GameEvent
     data object QuizCorrect : GameEvent
     data object Swoosh : GameEvent
@@ -124,6 +126,16 @@ class FlappyGameEngine(
 
         const val MAX_HINTS_PER_RUN = 3
 
+        // Optional Hard Mode tuning
+        const val HARD_START_SPEED_MULTIPLIER = 1.2f
+        const val HARD_MAX_SPEED_MULTIPLIER = 2.0f
+        const val HARD_PIPES_PER_SPEED_BUFF = 8
+        const val HARD_PIPES_PER_MODIFIER = 10
+        const val HARD_MODIFIER_MIN_DURATION_PIPES = 6
+        const val HARD_MODIFIER_MAX_DURATION_PIPES = 11
+        const val HARD_GAP_PENALTY = 0.22f
+        const val HARD_MAX_HINTS_PER_RUN = 1
+
         // Timings
         const val IMMUNE_DURATION = 0.6f
         const val COUNTDOWN_TOTAL_SECONDS = 3.0f
@@ -194,6 +206,24 @@ class FlappyGameEngine(
         private set
     var hitEventId: Long = 0L
         private set
+    var groundHitEventId: Long = 0L
+        private set
+    var hardMode: Boolean = false
+        private set
+    val currentStartSpeedMultiplier: Float
+        get() = if (hardMode) HARD_START_SPEED_MULTIPLIER else 1.0f
+    val currentMaxSpeedMultiplier: Float
+        get() = if (hardMode) HARD_MAX_SPEED_MULTIPLIER else MAX_SPEED_MULTIPLIER
+    val currentMaxHintsPerRun: Int
+        get() = if (hardMode) HARD_MAX_HINTS_PER_RUN else MAX_HINTS_PER_RUN
+
+    fun setHardMode(enabled: Boolean) {
+        hardMode = enabled
+        if (phase == GamePhase.MENU) {
+            speedMultiplier = currentStartSpeedMultiplier
+            hintsRemaining = currentMaxHintsPerRun
+        }
+    }
     private var wingAnimTimer: Float = 0f
 
     // Scoring & progression
@@ -427,7 +457,7 @@ class FlappyGameEngine(
     }
 
     private fun resetDifficulty() {
-        speedMultiplier = 1.0f
+        speedMultiplier = currentStartSpeedMultiplier
         activeModifier = GameModifier.NONE
         pendingModifier = GameModifier.NONE
         modifierWarningTimer = 0f
@@ -450,7 +480,7 @@ class FlappyGameEngine(
         notifyBiomeIfChanged(0)
         isNewHighScore = false
         runQuestionDeck.clear()
-        hintsRemaining = MAX_HINTS_PER_RUN
+        hintsRemaining = currentMaxHintsPerRun
         isCurrentQuestionHintUnlocked = false
         birdX = targetPlayingBirdX()
         birdY = 0f
@@ -707,30 +737,32 @@ class FlappyGameEngine(
 
     private fun onPipeClearedMilestone(totalPipes: Int) {
         var speedIncreased = false
+        val speedStepPipes = if (hardMode) HARD_PIPES_PER_SPEED_BUFF else PIPES_PER_SPEED_BUFF
+        val maxSpeed = currentMaxSpeedMultiplier
+        val modifierEveryPipes = if (hardMode) HARD_PIPES_PER_MODIFIER else PIPES_PER_MODIFIER
+        val modMinDur = if (hardMode) HARD_MODIFIER_MIN_DURATION_PIPES else MODIFIER_MIN_DURATION_PIPES
+        val modMaxDur = if (hardMode) HARD_MODIFIER_MAX_DURATION_PIPES else MODIFIER_MAX_DURATION_PIPES
 
-        // 1. Speed increments by +0.1x every 10 pipes up to 1.7x (1.1 -> 1.2 -> ... -> 1.7)
-        if (totalPipes % PIPES_PER_SPEED_BUFF == 0 && speedMultiplier < MAX_SPEED_MULTIPLIER - 0.001f) {
-            speedMultiplier = min(MAX_SPEED_MULTIPLIER, round((speedMultiplier + SPEED_MULTIPLIER_STEP) * 10f) / 10f)
+        // 1. Speed increments by +0.1x (every 10 pipes up to 1.7x; Hard Mode every 8 pipes up to 2.0x)
+        if (totalPipes % speedStepPipes == 0 && speedMultiplier < maxSpeed - 0.001f) {
+            speedMultiplier = min(maxSpeed, round((speedMultiplier + SPEED_MULTIPLIER_STEP) * 10f) / 10f)
             speedIncreased = true
         }
 
-        // 2. Clear active modifier once its random 5..10 pipe duration finishes
+        // 2. Clear active modifier once its random pipe duration finishes
         if (activeModifier != GameModifier.NONE && totalPipes >= modifierEndPipes) {
             activeModifier = GameModifier.NONE
             modifierEndPipes = 0
-            if (totalPipes % PIPES_PER_MODIFIER != 0) {
+            if (totalPipes % modifierEveryPipes != 0) {
                 showStatusBanner(if (speedIncreased) "SPEED UP!" else "NORMAL MODE!")
                 return
             }
         }
 
-        // 3. Trigger a 1.1s flashing warning before activating a random mode every 15 pipes (shuffle bag)
-        if (totalPipes % PIPES_PER_MODIFIER == 0) {
+        // 3. Trigger a 1.1s flashing warning before activating a random mode (shuffle bag)
+        if (totalPipes % modifierEveryPipes == 0) {
             val chosen = drawNextModifier()
-            val durationPipes = random.nextInt(
-                MODIFIER_MIN_DURATION_PIPES,
-                MODIFIER_MAX_DURATION_PIPES + 1,
-            )
+            val durationPipes = random.nextInt(modMinDur, modMaxDur + 1)
             pendingModifier = chosen
             pendingModifierDuration = durationPipes
             modifierWarningTimer = MODIFIER_WARNING_DURATION
@@ -763,7 +795,7 @@ class FlappyGameEngine(
     private fun spawnPipe() {
         val spawnX = (worldWidth / 2f) + PIPE_WIDTH * 1.2f
 
-        val gap = when (activeModifier) {
+        val baseGap = when (activeModifier) {
             GameModifier.MOVING_PIPES -> INITIAL_GAP_CLEARANCE + 0.24f
             GameModifier.GIANT_BIRD -> INITIAL_GAP_CLEARANCE + 0.38f
             GameModifier.TURBO_RUSH -> INITIAL_GAP_CLEARANCE + 0.22f
@@ -773,6 +805,7 @@ class FlappyGameEngine(
             GameModifier.TIGHT_SQUEEZE -> INITIAL_GAP_CLEARANCE - 0.26f
             else -> INITIAL_GAP_CLEARANCE
         }
+        val gap = if (hardMode) (baseGap - HARD_GAP_PENALTY).coerceAtLeast(1.88f) else baseGap
 
         val safeMinY = GROUND_TOP_Y + gap / 2f + 0.65f
         val safeMaxY = 2.75f
@@ -859,13 +892,13 @@ class FlappyGameEngine(
         val radius = effectiveBirdColliderRadius
 
         if (birdY > CEILING_DEATH_Y) {
-            triggerCollision()
+            triggerCollision(isGroundImpact = false)
             return
         }
 
         if (birdY - radius <= GROUND_TOP_Y) {
             birdY = GROUND_TOP_Y + radius
-            triggerCollision()
+            triggerCollision(isGroundImpact = true)
             return
         }
 
@@ -898,7 +931,7 @@ class FlappyGameEngine(
             )
 
             if (hitsTopPipe || hitsBottomPipe) {
-                triggerCollision()
+                triggerCollision(isGroundImpact = false)
                 return
             }
         }
@@ -934,9 +967,14 @@ class FlappyGameEngine(
         return runQuestionDeck.removeAt(runQuestionDeck.lastIndex)
     }
 
-    private fun triggerCollision() {
+    private fun triggerCollision(isGroundImpact: Boolean) {
         hitEventId++
-        onEvent(GameEvent.Hit)
+        if (isGroundImpact) {
+            groundHitEventId++
+            onEvent(GameEvent.GroundHit)
+        } else {
+            onEvent(GameEvent.Hit)
+        }
         currentQuestion = drawNextRunQuestion()
         isCurrentQuestionHintUnlocked = false
         phase = GamePhase.QUIZ
