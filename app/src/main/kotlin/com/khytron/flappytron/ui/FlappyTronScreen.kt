@@ -66,6 +66,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
@@ -88,6 +89,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
@@ -132,7 +134,6 @@ private class PixelSpriteAtlas(
     val ground: ImageBitmap,
     val pipe: ImageBitmap,
     val birdFrames: List<ImageBitmap>,
-    val quitButton: ImageBitmap,
     val pauseButton: ImageBitmap,
     val resumeButton: ImageBitmap,
     val submitButton: ImageBitmap,
@@ -157,7 +158,6 @@ private fun rememberPixelSpriteAtlas(): PixelSpriteAtlas {
                 load(R.drawable.bird_02),
                 load(R.drawable.bird_03),
             ),
-            quitButton = load(R.drawable.btn_quit),
             pauseButton = load(R.drawable.btn_pause),
             resumeButton = load(R.drawable.btn_resume),
             submitButton = load(R.drawable.btn_submit),
@@ -190,7 +190,6 @@ fun FlappyTronScreen(
     var observedCountdown by remember { mutableIntStateOf(engine.countdownDigit) }
     var observedSpeedMultiplier by remember { mutableFloatStateOf(engine.speedMultiplier) }
     var observedModifier by remember { mutableStateOf(engine.activeModifier) }
-    var observedModifierRemaining by remember { mutableIntStateOf(engine.modifierPipesRemaining) }
     var observedBannerText by remember { mutableStateOf(engine.statusBannerText) }
     var quizInputText by remember { mutableStateOf("") }
 
@@ -209,9 +208,6 @@ fun FlappyTronScreen(
             observedSpeedMultiplier = engine.speedMultiplier
         }
         if (observedModifier != engine.activeModifier) observedModifier = engine.activeModifier
-        if (observedModifierRemaining != engine.modifierPipesRemaining) {
-            observedModifierRemaining = engine.modifierPipesRemaining
-        }
         if (observedBannerText != engine.statusBannerText) {
             observedBannerText = engine.statusBannerText
         }
@@ -276,10 +272,17 @@ fun FlappyTronScreen(
             )
         }
 
-        // Start Menu visual overlay (placed below TopHudOverlay so top-left Exit & Volume always win taps)
+        // Start Menu visual overlay (below TopHudOverlay so top-left Exit & Volume always win taps)
         if (observedPhase == GamePhase.MENU) {
             StartMenuOverlay(pixelFont = pixelFont)
         }
+
+        // Quick, non-intrusive center-screen effect/speed pop-up (never blocks touch input!)
+        CenterEffectPopup(
+            visible = observedPhase == GamePhase.PLAYING && observedBannerText != null,
+            bannerText = observedBannerText.orEmpty(),
+            pixelFont = pixelFont,
+        )
 
         // Top HUD bar (Exit/Pause + Volume left, Score + Speed + Active Mode center, High Score box right)
         TopHudOverlay(
@@ -288,8 +291,6 @@ fun FlappyTronScreen(
             highScore = observedHighScore,
             speedMultiplier = observedSpeedMultiplier,
             activeModifier = observedModifier,
-            modifierPipesRemaining = observedModifierRemaining,
-            statusBannerText = observedBannerText,
             volumeStateIndex = volumeStateIndex,
             sprites = sprites,
             pixelFont = pixelFont,
@@ -354,7 +355,6 @@ fun FlappyTronScreen(
                     highScore = observedHighScore,
                     isNewHighScore = engine.isNewHighScore,
                     revealedAnswer = engine.lastRevealedAnswer,
-                    sprites = sprites,
                     pixelFont = pixelFont,
                     onMainMenuClick = {
                         engine.returnToMenu()
@@ -488,11 +488,30 @@ private fun DrawScope.drawFlappyWorld(
         gx += groundPixelW
     }
 
-    // 5. Bird sprite
-    val birdW = (FlappyGameEngine.BIRD_WIDTH * ppu).roundToInt().coerceAtLeast(1)
-    val birdH = (FlappyGameEngine.BIRD_HEIGHT * ppu).roundToInt().coerceAtLeast(1)
-    val birdLeft = (worldToScreenX(engine.birdX) - birdW / 2f).roundToInt()
-    val birdTop = (worldToScreenY(engine.birdY) - birdH / 2f).roundToInt()
+    // 5. Night Flight atmospheric twilight + soft spotlight around bird (always clearly playable)
+    val birdCenterScreen = Offset(worldToScreenX(engine.birdX), worldToScreenY(engine.birdY))
+    if (engine.activeModifier == GameModifier.NIGHT_MODE) {
+        val spotlightRadius = (size.minDimension * 0.58f).coerceAtLeast(1f)
+        drawRect(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.0f to Color(0x1408122B),
+                    0.45f to Color(0x5A0A1430),
+                    1.0f to Color(0xA6070E24),
+                ),
+                center = birdCenterScreen,
+                radius = spotlightRadius,
+            ),
+            size = size,
+        )
+    }
+
+    // 6. Bird sprite (supports Tiny Bird scale)
+    val birdScale = engine.effectiveBirdScale
+    val birdW = (FlappyGameEngine.BIRD_WIDTH * birdScale * ppu).roundToInt().coerceAtLeast(1)
+    val birdH = (FlappyGameEngine.BIRD_HEIGHT * birdScale * ppu).roundToInt().coerceAtLeast(1)
+    val birdLeft = (birdCenterScreen.x - birdW / 2f).roundToInt()
+    val birdTop = (birdCenterScreen.y - birdH / 2f).roundToInt()
     val birdAlpha = if (engine.immune) {
         val blinkPhase = ((frameNanos / 80_000_000L) % 2L) == 0L
         if (blinkPhase) 0.45f else 1.0f
@@ -510,14 +529,57 @@ private fun DrawScope.drawFlappyWorld(
 }
 
 @Composable
+private fun CenterEffectPopup(
+    visible: Boolean,
+    bannerText: String,
+    pixelFont: FontFamily,
+) {
+    // Non-clickable, semi-transparent quick callout slightly above center so it never disturbs gameplay
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(bottom = 148.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(tween(140)) + scaleIn(
+                initialScale = 0.72f,
+                animationSpec = spring(dampingRatio = 0.55f, stiffness = 550f),
+            ),
+            exit = fadeOut(tween(240)) + scaleOut(targetScale = 1.08f, animationSpec = tween(240)),
+        ) {
+            val accentColor = when {
+                bannerText.contains("NORMAL") -> ArcadeGreen
+                bannerText.contains("SPEED") -> ArcadeGold
+                else -> ArcadeGold
+            }
+            Box(
+                modifier = Modifier
+                    .alpha(0.88f)
+                    .background(Color(0x992F241C), RoundedCornerShape(8.dp))
+                    .border(2.dp, accentColor, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
+            ) {
+                PixelShadowText(
+                    text = bannerText,
+                    fontFamily = pixelFont,
+                    fontSize = 28.sp,
+                    color = accentColor,
+                    shadowColor = PanelBorder,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun TopHudOverlay(
     phase: GamePhase,
     score: Int,
     highScore: Int,
     speedMultiplier: Float,
     activeModifier: GameModifier,
-    modifierPipesRemaining: Int,
-    statusBannerText: String?,
     volumeStateIndex: Int,
     sprites: PixelSpriteAtlas,
     pixelFont: FontFamily,
@@ -588,7 +650,7 @@ private fun TopHudOverlay(
             )
         }
 
-        // Center: Retro framed score badge + speed pill + active game mode pill + milestone banner
+        // Center: Retro framed score badge + speed pill + active game mode pill (no counter)
         Column(
             modifier = Modifier.align(Alignment.TopCenter),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -637,35 +699,9 @@ private fun TopHudOverlay(
                         .padding(horizontal = 10.dp, vertical = 3.dp),
                 ) {
                     Text(
-                        text = "${activeModifier.displayName} • $modifierPipesRemaining",
+                        text = activeModifier.displayName,
                         fontFamily = pixelFont,
                         fontSize = 14.sp,
-                        color = Color.White,
-                    )
-                }
-            }
-
-            AnimatedVisibility(
-                visible = phase == GamePhase.PLAYING && statusBannerText != null,
-                enter = fadeIn() + scaleIn(initialScale = 0.8f),
-                exit = fadeOut() + scaleOut(targetScale = 0.9f),
-            ) {
-                val text = statusBannerText.orEmpty()
-                val bannerBg = when {
-                    text.contains("NORMAL") -> ArcadeGreen
-                    text.contains("SPEED") -> ArcadeAmber
-                    else -> ArcadeCoral
-                }
-                Box(
-                    modifier = Modifier
-                        .background(bannerBg, RoundedCornerShape(4.dp))
-                        .border(2.dp, PanelBorder, RoundedCornerShape(4.dp))
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                ) {
-                    Text(
-                        text = text,
-                        fontFamily = pixelFont,
-                        fontSize = 18.sp,
                         color = Color.White,
                     )
                 }
@@ -718,7 +754,6 @@ private fun StartMenuOverlay(
             .fillMaxSize()
             .navigationBarsPadding(),
     ) {
-        // Retro arcade title header above the centered bird
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -736,7 +771,6 @@ private fun StartMenuOverlay(
             )
         }
 
-        // Pulsing tap-anywhere prompt in lower half
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -875,19 +909,21 @@ private fun QuizOverlay(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
+                // Clean retro monospace font for crisp, effortless question readability
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(PanelInset, RoundedCornerShape(4.dp))
-                        .border(2.dp, PanelBevelBottom, RoundedCornerShape(4.dp))
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .background(PanelInset, RoundedCornerShape(6.dp))
+                        .border(2.dp, PanelBevelBottom, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = questionText.uppercase(),
-                        fontFamily = pixelFont,
-                        fontSize = 20.sp,
-                        lineHeight = 26.sp,
+                        text = questionText,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp,
+                        lineHeight = 24.sp,
                         color = FlappyDarkText,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth(),
@@ -899,7 +935,7 @@ private fun QuizOverlay(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp),
+                        .height(54.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     Image(
@@ -916,8 +952,9 @@ private fun QuizOverlay(
                         singleLine = true,
                         cursorBrush = SolidColor(FlappyDarkText),
                         textStyle = TextStyle(
-                            fontFamily = pixelFont,
-                            fontSize = 20.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 17.sp,
                             color = FlappyDarkText,
                         ),
                         keyboardOptions = KeyboardOptions(
@@ -938,9 +975,9 @@ private fun QuizOverlay(
                             Box(contentAlignment = Alignment.CenterStart) {
                                 if (answerText.isEmpty()) {
                                     Text(
-                                        text = "ENTER YOUR ANSWER HERE",
-                                        fontFamily = pixelFont,
-                                        fontSize = 18.sp,
+                                        text = "Type your answer...",
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 16.sp,
                                         fontStyle = FontStyle.Italic,
                                         color = FlappyPlaceholderText,
                                         maxLines = 1,
@@ -1015,7 +1052,6 @@ private fun GameOverOverlay(
     highScore: Int,
     isNewHighScore: Boolean,
     revealedAnswer: String,
-    sprites: PixelSpriteAtlas,
     pixelFont: FontFamily,
     onMainMenuClick: () -> Unit,
     onExitClick: () -> Unit,
@@ -1094,8 +1130,8 @@ private fun GameOverOverlay(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(PanelInset, RoundedCornerShape(4.dp))
-                            .border(2.dp, PanelBevelBottom, RoundedCornerShape(4.dp))
+                            .background(PanelInset, RoundedCornerShape(6.dp))
+                            .border(2.dp, PanelBevelBottom, RoundedCornerShape(6.dp))
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
@@ -1107,10 +1143,11 @@ private fun GameOverOverlay(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = revealedAnswer.uppercase(),
-                            fontFamily = pixelFont,
-                            fontSize = 22.sp,
-                            lineHeight = 26.sp,
+                            text = revealedAnswer,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp,
+                            lineHeight = 24.sp,
                             color = FlappyDarkText,
                             textAlign = TextAlign.Center,
                         )
@@ -1120,7 +1157,7 @@ private fun GameOverOverlay(
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            // Main Menu + Exit buttons
+            // Main Menu + Matching Exit icon button
             Row(
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1128,15 +1165,12 @@ private fun GameOverOverlay(
                 RetroTextButton(
                     label = "MENU",
                     pixelFont = pixelFont,
-                    width = 144.dp,
-                    height = 75.dp,
+                    width = 156.dp,
+                    height = 72.dp,
                     onClick = onMainMenuClick,
                 )
-                PixelImageButton(
-                    bitmap = sprites.quitButton,
-                    contentDescription = "Exit",
-                    width = 144.dp,
-                    height = 75.dp,
+                PixelExitIconButton(
+                    size = 72.dp,
                     onClick = onExitClick,
                 )
             }
@@ -1157,7 +1191,11 @@ private fun PixelExitIconButton(
         animationSpec = spring(dampingRatio = 0.6f, stiffness = 800f),
         label = "exitBtnPress",
     )
-    val shape = RoundedCornerShape(8.dp)
+    val corner = if (size >= 60.dp) 10.dp else 8.dp
+    val borderWidth = if (size >= 60.dp) 3.dp else 2.5.dp
+    val bevelHeight = if (size >= 60.dp) 5.dp else 4.dp
+    val iconPad = if (size >= 60.dp) 17.dp else 10.dp
+    val shape = RoundedCornerShape(corner)
 
     Box(
         modifier = modifier
@@ -1177,9 +1215,8 @@ private fun PixelExitIconButton(
                 .fillMaxSize()
                 .clip(shape)
                 .background(ButtonWhiteBottom, shape)
-                .border(2.5.dp, PanelBorder, shape),
+                .border(borderWidth, PanelBorder, shape),
         ) {
-            // Subtle top highlight & bottom tan bevel matching the handmade pixel buttons
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1189,7 +1226,7 @@ private fun PixelExitIconButton(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(4.dp)
+                    .height(bevelHeight)
                     .align(Alignment.BottomCenter)
                     .background(ButtonBevelTan),
             )
@@ -1198,17 +1235,14 @@ private fun PixelExitIconButton(
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(10.dp),
+                    .padding(iconPad),
             ) {
                 val u = this.size.minDimension / 10f
                 val iconColor = ArcadeCoral
-                // Door frame (left C-shape)
                 drawRect(iconColor, topLeft = Offset(1f * u, 1f * u), size = Size(4.5f * u, 1.4f * u))
                 drawRect(iconColor, topLeft = Offset(1f * u, 1f * u), size = Size(1.4f * u, 8f * u))
                 drawRect(iconColor, topLeft = Offset(1f * u, 7.6f * u), size = Size(4.5f * u, 1.4f * u))
-                // Exit arrow shaft pointing right
                 drawRect(iconColor, topLeft = Offset(4.2f * u, 4.3f * u), size = Size(4.0f * u, 1.4f * u))
-                // Pixel arrowhead
                 drawRect(iconColor, topLeft = Offset(6.4f * u, 2.5f * u), size = Size(1.3f * u, 1.8f * u))
                 drawRect(iconColor, topLeft = Offset(7.7f * u, 3.6f * u), size = Size(1.3f * u, 2.8f * u))
                 drawRect(iconColor, topLeft = Offset(6.4f * u, 5.7f * u), size = Size(1.3f * u, 1.8f * u))

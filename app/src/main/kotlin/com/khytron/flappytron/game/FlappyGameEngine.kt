@@ -25,6 +25,9 @@ enum class GameModifier(
     STRONG_GRAVITY("HEAVY GRAVITY", "HEAVY GRAVITY!"),
     LOW_GRAVITY("MOON GRAVITY", "MOON GRAVITY!"),
     CLASSIC_TIGHT("CLASSIC MODE", "CLASSIC FLAPPY!"),
+    TINY_BIRD("TINY BIRD", "TINY BIRD!"),
+    TURBO_RUSH("TURBO RUSH", "TURBO RUSH!"),
+    NIGHT_MODE("NIGHT FLIGHT", "NIGHT FLIGHT!"),
 }
 
 sealed interface GameEvent {
@@ -56,7 +59,7 @@ data class PipePair(
  * Pure Kotlin game engine for FlappyTron:
  * - Tap-to-flap physics, pipes, and second-chance science quiz + 3-2-1 revive countdown
  * - Speed buff every 10 pipes capped at 1.5x base speed
- * - Random playable special game modes every 20 pipes that automatically clear after 10 pipes
+ * - Random playable special game modes every 15 pipes lasting randomly 5 to 10 pipes
  */
 class FlappyGameEngine(
     initialHighScore: Int = 0,
@@ -76,6 +79,7 @@ class FlappyGameEngine(
         const val BIRD_WIDTH = 17f / 24f     // 0.7083 world units
         const val BIRD_HEIGHT = 12f / 24f    // 0.5000 world units
         const val BIRD_COLLIDER_RADIUS = 0.22f
+        const val TINY_BIRD_SCALE = 0.62f
         const val WING_FRAME_INTERVAL = 0.15f
 
         // Pipes dimensions & balanced movement
@@ -91,14 +95,15 @@ class FlappyGameEngine(
         const val PIPES_PER_SPEED_BUFF = 10
         const val SPEED_MULTIPLIER_STEP = 0.1f
         const val MAX_SPEED_MULTIPLIER = 1.5f
-        const val PIPES_PER_MODIFIER = 20
-        const val MODIFIER_DURATION_PIPES = 10
+        const val PIPES_PER_MODIFIER = 15
+        const val MODIFIER_MIN_DURATION_PIPES = 5
+        const val MODIFIER_MAX_DURATION_PIPES = 10
 
         // Revive & UI timings
         const val IMMUNE_DURATION = 0.6f
         const val COUNTDOWN_TOTAL_SECONDS = 3.0f
         const val BACKGROUND_SCROLL_SPEED = 0.05f
-        const val STATUS_BANNER_DURATION = 1.8f
+        const val STATUS_BANNER_DURATION = 1.15f
         const val MAX_DELTA_TIME = 0.05f
 
         val PLAYABLE_MODIFIERS: List<GameModifier> = listOf(
@@ -107,6 +112,9 @@ class FlappyGameEngine(
             GameModifier.STRONG_GRAVITY,
             GameModifier.LOW_GRAVITY,
             GameModifier.CLASSIC_TIGHT,
+            GameModifier.TINY_BIRD,
+            GameModifier.TURBO_RUSH,
+            GameModifier.NIGHT_MODE,
         )
     }
 
@@ -138,15 +146,21 @@ class FlappyGameEngine(
     var isNewHighScore: Boolean = false
         private set
 
-    // Speed progression (capped at 1.5x)
+    // Speed progression (base speed buff capped at 1.5x; Turbo Rush adds a brief playable burst)
     var speedMultiplier: Float = 1.0f
         private set
     val basePipeSpeed: Float
         get() = if (worldWidth >= 10f) 5.0f else 3.8f
+    val effectiveSpeedMultiplier: Float
+        get() = if (activeModifier == GameModifier.TURBO_RUSH) {
+            min(1.75f, speedMultiplier + 0.28f)
+        } else {
+            speedMultiplier
+        }
     val currentPipeSpeed: Float
-        get() = basePipeSpeed * speedMultiplier
+        get() = basePipeSpeed * effectiveSpeedMultiplier
 
-    // Random special game mode state (triggers every 20 pipes, clears after 10 pipes)
+    // Random special game mode state (triggers every 15 pipes, lasts randomly 5..10 pipes)
     var activeModifier: GameModifier = GameModifier.NONE
         private set
     private var lastModifier: GameModifier = GameModifier.NONE
@@ -154,8 +168,10 @@ class FlappyGameEngine(
     val modifierPipesRemaining: Int
         get() = if (activeModifier == GameModifier.NONE) 0 else max(0, modifierEndScore - score)
 
-    // Brief on-screen arcade milestone banner
+    // Brief non-intrusive center-screen notification
     var statusBannerText: String? = null
+        private set
+    var statusBannerId: Long = 0L
         private set
     private var statusBannerTimer: Float = 0f
 
@@ -188,31 +204,36 @@ class FlappyGameEngine(
     val countdownDigit: Int
         get() = max(1, min(3, kotlin.math.ceil(countdownRemainingSeconds.toDouble()).toInt()))
 
-    // Effective physics under current modifier (all tuned to stay fair and playable)
+    // Effective physics & bird scale under current modifier (all tuned to stay fair and playable)
+    val effectiveBirdScale: Float
+        get() = if (activeModifier == GameModifier.TINY_BIRD) TINY_BIRD_SCALE else 1.0f
+
+    val effectiveBirdColliderRadius: Float
+        get() = BIRD_COLLIDER_RADIUS * effectiveBirdScale
+
     val effectiveGravity: Float
         get() = when (activeModifier) {
-            GameModifier.STRONG_GRAVITY -> BASE_GRAVITY * 1.35f // -16.2
-            GameModifier.LOW_GRAVITY -> BASE_GRAVITY * 0.65f    // -7.8
+            GameModifier.STRONG_GRAVITY -> BASE_GRAVITY * 1.60f // -19.2 (punchy heavy drop!)
+            GameModifier.LOW_GRAVITY -> BASE_GRAVITY * 0.65f    // -7.8 (floaty moon)
             else -> BASE_GRAVITY
         }
 
     val effectiveFlapVelocity: Float
         get() = when (activeModifier) {
-            GameModifier.STRONG_GRAVITY -> BASE_FLAP_VELOCITY * 1.18f // +5.9
+            GameModifier.STRONG_GRAVITY -> BASE_FLAP_VELOCITY * 1.28f // +6.4 (snappy recovery)
             GameModifier.LOW_GRAVITY -> BASE_FLAP_VELOCITY * 0.80f    // +4.0
             else -> BASE_FLAP_VELOCITY
         }
 
     private fun computeBaseSpawnInterval(): Float {
         val baseInterval = if (worldWidth >= 10f) 1.0f else 1.32f
-        val minInterval = if (worldWidth >= 10f) 0.72f else 0.92f
-        return (baseInterval / (1f + (speedMultiplier - 1f) * 0.55f)).coerceAtLeast(minInterval)
+        val minInterval = if (worldWidth >= 10f) 0.72f else 0.90f
+        return (baseInterval / (1f + (effectiveSpeedMultiplier - 1f) * 0.55f)).coerceAtLeast(minInterval)
     }
 
     private fun rollNextSpawnInterval(): Float {
         val base = computeBaseSpawnInterval()
         return if (activeModifier == GameModifier.VARIABLE_SPACING) {
-            // Randomize between slightly tighter (0.80x) and wider (1.42x) spacing — always playable
             val factor = 0.80f + random.nextFloat() * 0.62f
             base * factor
         } else {
@@ -252,7 +273,6 @@ class FlappyGameEngine(
         lastRevealedAnswer = ""
         resetDifficulty()
         _pipes.clear()
-        // Decorative centered pipe on the start menu
         _pipes.add(
             PipePair(
                 id = nextPipeId++,
@@ -340,6 +360,7 @@ class FlappyGameEngine(
 
     private fun showStatusBanner(message: String) {
         statusBannerText = message
+        statusBannerId++
         statusBannerTimer = STATUS_BANNER_DURATION
     }
 
@@ -437,7 +458,6 @@ class FlappyGameEngine(
                 pipe.y = rawY.coerceIn(GROUND_TOP_Y + pipe.halfGap + 0.6f, 2.8f)
             }
 
-            // Score when bird center crosses pipe center
             if (!pipe.scored && pipe.x <= birdX) {
                 pipe.scored = true
                 score++
@@ -460,21 +480,27 @@ class FlappyGameEngine(
             speedIncreased = true
         }
 
-        // 2. Clear active modifier after 10 pipes
+        // 2. Clear active modifier once its random 5..10 pipe duration finishes
         if (activeModifier != GameModifier.NONE && newScore >= modifierEndScore) {
             activeModifier = GameModifier.NONE
             modifierEndScore = 0
-            showStatusBanner(if (speedIncreased) "SPEED UP! NORMAL MODE" else "NORMAL MODE!")
-            return
+            if (newScore % PIPES_PER_MODIFIER != 0) {
+                showStatusBanner(if (speedIncreased) "SPEED UP!" else "NORMAL MODE!")
+                return
+            }
         }
 
-        // 3. Trigger a random playable special mode every 20 pipes (lasts 10 pipes)
+        // 3. Trigger a random playable special mode every 15 pipes lasting randomly 5..10 pipes
         if (newScore % PIPES_PER_MODIFIER == 0) {
             val candidates = PLAYABLE_MODIFIERS.filter { it != lastModifier }
             val chosen = candidates[random.nextInt(candidates.size)]
+            val durationPipes = random.nextInt(
+                MODIFIER_MIN_DURATION_PIPES,
+                MODIFIER_MAX_DURATION_PIPES + 1,
+            )
             activeModifier = chosen
             lastModifier = chosen
-            modifierEndScore = newScore + MODIFIER_DURATION_PIPES
+            modifierEndScore = newScore + durationPipes
             showStatusBanner(chosen.bannerText)
             return
         }
@@ -489,6 +515,7 @@ class FlappyGameEngine(
 
         val (minY, maxY, gap) = when (activeModifier) {
             GameModifier.MOVING_PIPES -> Triple(-0.8f, 0.8f, INITIAL_GAP_CLEARANCE + 0.18f)
+            GameModifier.TURBO_RUSH -> Triple(-0.85f, 0.85f, INITIAL_GAP_CLEARANCE + 0.20f)
             GameModifier.CLASSIC_TIGHT -> Triple(-1.45f, 1.45f, INITIAL_GAP_CLEARANCE - 0.22f)
             else -> Triple(PIPE_SPAWN_MIN_Y, PIPE_SPAWN_MAX_Y, INITIAL_GAP_CLEARANCE)
         }
@@ -514,20 +541,22 @@ class FlappyGameEngine(
     private fun checkCollisions() {
         if (immune) return
 
+        val radius = effectiveBirdColliderRadius
+
         if (birdY > CEILING_DEATH_Y) {
             triggerCollision()
             return
         }
 
-        if (birdY - BIRD_COLLIDER_RADIUS <= GROUND_TOP_Y) {
-            birdY = GROUND_TOP_Y + BIRD_COLLIDER_RADIUS
+        if (birdY - radius <= GROUND_TOP_Y) {
+            birdY = GROUND_TOP_Y + radius
             triggerCollision()
             return
         }
 
         val halfPipeW = PIPE_WIDTH / 2f
         for (pipe in _pipes) {
-            if (abs(birdX - pipe.x) > halfPipeW + BIRD_COLLIDER_RADIUS) continue
+            if (abs(birdX - pipe.x) > halfPipeW + radius) continue
 
             val pipeLeft = pipe.x - halfPipeW
             val pipeRight = pipe.x + halfPipeW
@@ -535,7 +564,7 @@ class FlappyGameEngine(
             val hitsTopPipe = circleIntersectsRect(
                 cx = birdX,
                 cy = birdY,
-                r = BIRD_COLLIDER_RADIUS,
+                r = radius,
                 left = pipeLeft,
                 bottom = pipe.topPipeBottomY,
                 right = pipeRight,
@@ -545,7 +574,7 @@ class FlappyGameEngine(
             val hitsBottomPipe = circleIntersectsRect(
                 cx = birdX,
                 cy = birdY,
-                r = BIRD_COLLIDER_RADIUS,
+                r = radius,
                 left = pipeLeft,
                 bottom = GROUND_TOP_Y - 5f,
                 right = pipeRight,

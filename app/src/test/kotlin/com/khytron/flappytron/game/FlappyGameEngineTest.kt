@@ -129,23 +129,25 @@ class FlappyGameEngineTest {
     }
 
     @Test
-    fun randomModifierActivatesAtTwentyPipesAndClearsAfterTenPipes() {
+    fun randomModifierActivatesAtFifteenPipesAndClearsWithinFiveToTenPipes() {
         val engine = FlappyGameEngine(random = Random(77))
         engine.startGame(withInitialFlap = false)
 
-        autopilotToScore(engine, 20)
-        assertEquals(20, engine.score)
+        autopilotToScore(engine, 15)
+        assertEquals(15, engine.score)
         assertNotEquals(GameModifier.NONE, engine.activeModifier)
-        assertEquals(10, engine.modifierPipesRemaining)
+        val initialDuration = engine.modifierPipesRemaining
+        assertTrue(
+            "Expected duration in 5..10 but was $initialDuration",
+            initialDuration in 5..10,
+        )
 
-        // Still active at 25 with 5 pipes remaining
-        autopilotToScore(engine, 25)
+        // Still active one pipe before it expires
+        autopilotToScore(engine, 15 + initialDuration - 1)
         assertNotEquals(GameModifier.NONE, engine.activeModifier)
-        assertEquals(5, engine.modifierPipesRemaining)
 
-        // Clears at 30 pipes!
-        autopilotToScore(engine, 30)
-        assertEquals(30, engine.score)
+        // Clears exactly after its random 5..10 pipe duration
+        autopilotToScore(engine, 15 + initialDuration)
         assertEquals(GameModifier.NONE, engine.activeModifier)
         assertEquals(0, engine.modifierPipesRemaining)
     }
