@@ -15,6 +15,18 @@ enum class GamePhase {
     GAME_OVER,
 }
 
+enum class GameModifier(
+    val displayName: String,
+    val bannerText: String,
+) {
+    NONE("", ""),
+    MOVING_PIPES("MOVING PIPES", "MOVING PIPES!"),
+    VARIABLE_SPACING("WILD SPACING", "WILD SPACING!"),
+    STRONG_GRAVITY("HEAVY GRAVITY", "HEAVY GRAVITY!"),
+    LOW_GRAVITY("MOON GRAVITY", "MOON GRAVITY!"),
+    CLASSIC_TIGHT("CLASSIC MODE", "CLASSIC FLAPPY!"),
+}
+
 sealed interface GameEvent {
     data object Flap : GameEvent
     data object Score : GameEvent
@@ -41,9 +53,10 @@ data class PipePair(
 }
 
 /**
- * Pure Kotlin game engine faithfully recreating Flappytron's original Unity mechanics
- * (gravity, flap impulse, pipe difficulty curve, moving pipes, second-chance trivia quiz,
- * 3-2-1 revive countdown, and post-revive immunity), adapted cleanly for mobile viewports.
+ * Pure Kotlin game engine for FlappyTron:
+ * - Tap-to-flap physics, pipes, and second-chance science quiz + 3-2-1 revive countdown
+ * - Speed buff every 10 pipes capped at 1.5x base speed
+ * - Random playable special game modes every 20 pipes that automatically clear after 10 pipes
  */
 class FlappyGameEngine(
     initialHighScore: Int = 0,
@@ -57,37 +70,50 @@ class FlappyGameEngine(
         const val GROUND_TOP_Y = -3.5f
         const val CEILING_DEATH_Y = 8.0f
 
-        // Original Player.cs physics
-        const val GRAVITY = -12f
-        const val FLAP_VELOCITY = 5f
+        // Base Player.cs physics
+        const val BASE_GRAVITY = -12f
+        const val BASE_FLAP_VELOCITY = 5f
         const val BIRD_WIDTH = 17f / 24f     // 0.7083 world units
         const val BIRD_HEIGHT = 12f / 24f    // 0.5000 world units
         const val BIRD_COLLIDER_RADIUS = 0.22f
         const val WING_FRAME_INTERVAL = 0.15f
 
-        // Original Pipes.prefab / Pipes.cs dimensions & dynamics
-        const val PIPE_WIDTH = 26f / 24f     // 1.0833 world units
+        // Pipes dimensions & balanced movement
+        const val PIPE_WIDTH = 26f / 24f          // 1.0833 world units
         const val PIPE_SPRITE_HEIGHT = 160f / 24f // 6.6667 world units
         const val INITIAL_GAP_CLEARANCE = 2.3333f
         const val PIPE_SPAWN_MIN_Y = -1.0f
         const val PIPE_SPAWN_MAX_Y = 1.0f
-        const val PIPE_VERTICAL_AMPLITUDE = 1.6f
-        const val PIPE_VERTICAL_FREQUENCY = 3.0f
-        const val PIPES_PER_SPEED_STEP = 5
-        const val PIPES_PER_MOVABLE_TOGGLE = 15
-        const val STATUS_BANNER_DURATION = 1.6f
+        const val MOVING_PIPE_AMPLITUDE = 0.85f
+        const val MOVING_PIPE_FREQUENCY = 1.8f
 
-        // Original GameManager.cs revive & countdown timings
+        // Progression rules
+        const val PIPES_PER_SPEED_BUFF = 10
+        const val SPEED_MULTIPLIER_STEP = 0.1f
+        const val MAX_SPEED_MULTIPLIER = 1.5f
+        const val PIPES_PER_MODIFIER = 20
+        const val MODIFIER_DURATION_PIPES = 10
+
+        // Revive & UI timings
         const val IMMUNE_DURATION = 0.6f
         const val COUNTDOWN_TOTAL_SECONDS = 3.0f
         const val BACKGROUND_SCROLL_SPEED = 0.05f
+        const val STATUS_BANNER_DURATION = 1.8f
         const val MAX_DELTA_TIME = 0.05f
+
+        val PLAYABLE_MODIFIERS: List<GameModifier> = listOf(
+            GameModifier.MOVING_PIPES,
+            GameModifier.VARIABLE_SPACING,
+            GameModifier.STRONG_GRAVITY,
+            GameModifier.LOW_GRAVITY,
+            GameModifier.CLASSIC_TIGHT,
+        )
     }
 
     var phase: GamePhase = GamePhase.MENU
         private set
 
-    // Dynamic viewport metrics in world units (updated whenever screen size changes)
+    // Dynamic viewport metrics in world units
     var worldWidth: Float = MIN_WORLD_WIDTH
         private set
     var worldHeight: Float = PLAYABLE_WORLD_HEIGHT
@@ -112,7 +138,23 @@ class FlappyGameEngine(
     var isNewHighScore: Boolean = false
         private set
 
-    // Brief on-screen arcade milestone banner (e.g. "SPEED UP!", "MOVING PIPES!")
+    // Speed progression (capped at 1.5x)
+    var speedMultiplier: Float = 1.0f
+        private set
+    val basePipeSpeed: Float
+        get() = if (worldWidth >= 10f) 5.0f else 3.8f
+    val currentPipeSpeed: Float
+        get() = basePipeSpeed * speedMultiplier
+
+    // Random special game mode state (triggers every 20 pipes, clears after 10 pipes)
+    var activeModifier: GameModifier = GameModifier.NONE
+        private set
+    private var lastModifier: GameModifier = GameModifier.NONE
+    private var modifierEndScore: Int = 0
+    val modifierPipesRemaining: Int
+        get() = if (activeModifier == GameModifier.NONE) 0 else max(0, modifierEndScore - score)
+
+    // Brief on-screen arcade milestone banner
     var statusBannerText: String? = null
         private set
     private var statusBannerTimer: Float = 0f
@@ -123,17 +165,11 @@ class FlappyGameEngine(
     var immuneTimer: Float = 0f
         private set
 
-    // Pipe spawning & difficulty state (mirrors Pipes.cs)
+    // Active pipes
     private val _pipes = mutableListOf<PipePair>()
     val pipes: List<PipePair> get() = _pipes
-
-    var currentPipeSpeed: Float = 3.8f
-        private set
-    private var increasingSpeed: Boolean = true
-    private var pipesPassedOffscreen: Int = 0
-    var isPipesMovable: Boolean = false
-        private set
     private var spawnTimer: Float = 0f
+    private var nextSpawnInterval: Float = 1.32f
     private var nextPipeId: Long = 1L
 
     // Parallax UV offsets [0, 1)
@@ -152,26 +188,40 @@ class FlappyGameEngine(
     val countdownDigit: Int
         get() = max(1, min(3, kotlin.math.ceil(countdownRemainingSeconds.toDouble()).toInt()))
 
-    // Adaptive horizontal speed & spawn cadence so portrait mobile matches desktop rhythm
-    val basePipeSpeed: Float
-        get() = if (worldWidth >= 10f) 5.0f else 3.8f
-    private val maxPipeSpeed: Float
-        get() = if (worldWidth >= 10f) 10.5f else 7.8f
-    private val speedStep: Float
-        get() = if (worldWidth >= 10f) 0.75f else 0.5f
-    val speedMultiplier: Float
-        get() = (currentPipeSpeed / basePipeSpeed).coerceAtLeast(1f)
-    private val pipeSpawnInterval: Float
-        get() {
-            // Keep pipe spacing lively as speed ramps up without becoming impossible
-            val baseInterval = if (worldWidth >= 10f) 1.0f else 1.32f
-            val minInterval = if (worldWidth >= 10f) 0.68f else 0.88f
-            val speedRatio = (currentPipeSpeed / basePipeSpeed).coerceAtLeast(1f)
-            return (baseInterval / (1f + (speedRatio - 1f) * 0.55f)).coerceAtLeast(minInterval)
+    // Effective physics under current modifier (all tuned to stay fair and playable)
+    val effectiveGravity: Float
+        get() = when (activeModifier) {
+            GameModifier.STRONG_GRAVITY -> BASE_GRAVITY * 1.35f // -16.2
+            GameModifier.LOW_GRAVITY -> BASE_GRAVITY * 0.65f    // -7.8
+            else -> BASE_GRAVITY
         }
 
+    val effectiveFlapVelocity: Float
+        get() = when (activeModifier) {
+            GameModifier.STRONG_GRAVITY -> BASE_FLAP_VELOCITY * 1.18f // +5.9
+            GameModifier.LOW_GRAVITY -> BASE_FLAP_VELOCITY * 0.80f    // +4.0
+            else -> BASE_FLAP_VELOCITY
+        }
+
+    private fun computeBaseSpawnInterval(): Float {
+        val baseInterval = if (worldWidth >= 10f) 1.0f else 1.32f
+        val minInterval = if (worldWidth >= 10f) 0.72f else 0.92f
+        return (baseInterval / (1f + (speedMultiplier - 1f) * 0.55f)).coerceAtLeast(minInterval)
+    }
+
+    private fun rollNextSpawnInterval(): Float {
+        val base = computeBaseSpawnInterval()
+        return if (activeModifier == GameModifier.VARIABLE_SPACING) {
+            // Randomize between slightly tighter (0.80x) and wider (1.42x) spacing — always playable
+            val factor = 0.80f + random.nextFloat() * 0.62f
+            base * factor
+        } else {
+            base
+        }
+    }
+
     init {
-        resetToMenuState()
+        returnToMenu()
     }
 
     fun updateViewport(aspectWidthOverHeight: Float) {
@@ -184,28 +234,25 @@ class FlappyGameEngine(
             worldWidth = PLAYABLE_WORLD_HEIGHT * aspectWidthOverHeight
         }
         birdX = if (phase == GamePhase.MENU) 0f else targetPlayingBirdX()
-        if (phase == GamePhase.MENU) {
-            currentPipeSpeed = basePipeSpeed
-        }
     }
 
     private fun targetPlayingBirdX(): Float {
-        // Place bird slightly left of center on narrow portrait phones for fair sightlines,
-        // matching center-ish feel on wider/landscape screens.
         return if (worldWidth < 9f) -worldWidth * 0.16f else 0f
     }
 
-    private fun resetToMenuState() {
+    fun returnToMenu() {
         phase = GamePhase.MENU
         birdX = 0f
         birdY = 0f
         birdVelocityY = 0f
         score = 0
+        isNewHighScore = false
         immune = false
         immuneTimer = 0f
+        lastRevealedAnswer = ""
         resetDifficulty()
         _pipes.clear()
-        // Decorative centered pipe on the start menu, just like the original Flappytron scene
+        // Decorative centered pipe on the start menu
         _pipes.add(
             PipePair(
                 id = nextPipeId++,
@@ -221,35 +268,36 @@ class FlappyGameEngine(
     }
 
     private fun resetDifficulty() {
-        currentPipeSpeed = basePipeSpeed
-        increasingSpeed = true
-        pipesPassedOffscreen = 0
-        isPipesMovable = false
+        speedMultiplier = 1.0f
+        activeModifier = GameModifier.NONE
+        lastModifier = GameModifier.NONE
+        modifierEndScore = 0
         spawnTimer = 0f
+        nextSpawnInterval = computeBaseSpawnInterval()
         statusBannerText = null
         statusBannerTimer = 0f
     }
 
-    fun startGame() {
+    fun startGame(withInitialFlap: Boolean = true) {
         onEvent(GameEvent.Swoosh)
         score = 0
         isNewHighScore = false
         birdX = targetPlayingBirdX()
         birdY = 0f
-        birdVelocityY = 0f
+        birdVelocityY = if (withInitialFlap) effectiveFlapVelocity else 0f
         immune = false
         immuneTimer = 0f
         lastRevealedAnswer = ""
         resetDifficulty()
         _pipes.clear()
-        // Spawn first pipe shortly so gameplay feels lively right away
-        spawnTimer = pipeSpawnInterval * 0.65f
+        nextSpawnInterval = rollNextSpawnInterval()
+        spawnTimer = nextSpawnInterval * 0.65f
         phase = GamePhase.PLAYING
     }
 
     fun flap() {
         if (phase != GamePhase.PLAYING) return
-        birdVelocityY = FLAP_VELOCITY
+        birdVelocityY = effectiveFlapVelocity
         onEvent(GameEvent.Flap)
     }
 
@@ -270,11 +318,9 @@ class FlappyGameEngine(
         val question = currentQuestion ?: return false
         val isCorrect = QuizRepository.isAnswerCorrect(userAnswer, question)
         if (isCorrect) {
-            // Correct answer: start 3-2-1 revive countdown!
             countdownRemainingSeconds = COUNTDOWN_TOTAL_SECONDS
             phase = GamePhase.COUNTDOWN
         } else {
-            // Wrong answer: true Game Over, save high score, reveal answer
             updateHighScoreIfNeeded()
             resetDifficulty()
             lastRevealedAnswer = question.primaryAnswer
@@ -326,9 +372,7 @@ class FlappyGameEngine(
 
             GamePhase.PAUSED,
             GamePhase.QUIZ,
-            GamePhase.GAME_OVER -> {
-                // Frozen world while paused, quizzing, or on Game Over screen
-            }
+            GamePhase.GAME_OVER -> Unit
         }
     }
 
@@ -362,21 +406,21 @@ class FlappyGameEngine(
 
     private fun updateParallax(dt: Float) {
         backgroundScrollOffset = (backgroundScrollOffset + BACKGROUND_SCROLL_SPEED * dt) % 1f
-        // Ground texture width is 168px / 24ppu = 7.0 world units
         val groundTileWorldWidth = 168f / 24f
         groundScrollOffset = (groundScrollOffset + (currentPipeSpeed / groundTileWorldWidth) * dt) % 1f
     }
 
     private fun updateBirdPhysics(dt: Float) {
-        birdVelocityY += GRAVITY * dt
+        birdVelocityY += effectiveGravity * dt
         birdY += birdVelocityY * dt
     }
 
     private fun updatePipes(dt: Float) {
         spawnTimer += dt
-        if (spawnTimer >= pipeSpawnInterval) {
-            spawnTimer -= pipeSpawnInterval
+        if (spawnTimer >= nextSpawnInterval) {
+            spawnTimer -= nextSpawnInterval
             spawnPipe()
+            nextSpawnInterval = rollNextSpawnInterval()
         }
 
         val despawnLeftX = -(worldWidth / 2f) - PIPE_WIDTH * 1.5f
@@ -385,13 +429,12 @@ class FlappyGameEngine(
             val pipe = iterator.next()
             pipe.x -= currentPipeSpeed * dt
 
-            if (isPipesMovable) {
+            if (activeModifier == GameModifier.MOVING_PIPES) {
                 pipe.timeMoved += dt
                 val rawY = pipe.initialY +
-                    sin(pipe.timeMoved * PIPE_VERTICAL_FREQUENCY * pipe.randomSpeed) *
-                    PIPE_VERTICAL_AMPLITUDE * pipe.randomDir
-                // Keep gap comfortably above ground and inside playable sky
-                pipe.y = rawY.coerceIn(GROUND_TOP_Y + pipe.halfGap + 0.55f, 3.2f)
+                    sin(pipe.timeMoved * MOVING_PIPE_FREQUENCY * pipe.randomSpeed) *
+                    MOVING_PIPE_AMPLITUDE * pipe.randomDir
+                pipe.y = rawY.coerceIn(GROUND_TOP_Y + pipe.halfGap + 0.6f, 2.8f)
             }
 
             // Score when bird center crosses pipe center
@@ -402,34 +445,56 @@ class FlappyGameEngine(
                 onScoreMilestone(score)
             }
 
-            // Remove offscreen pipe
             if (pipe.x < despawnLeftX) {
                 iterator.remove()
-                pipesPassedOffscreen++
             }
         }
     }
 
     private fun onScoreMilestone(newScore: Int) {
-        // Increase pipe speed every 5 points up to maxSpeed so progression is clearly felt
-        if (newScore % PIPES_PER_SPEED_STEP == 0) {
-            if (currentPipeSpeed < maxPipeSpeed) {
-                currentPipeSpeed = min(maxPipeSpeed, currentPipeSpeed + speedStep)
-                showStatusBanner("SPEED UP!")
-            }
+        var speedIncreased = false
+
+        // 1. Speed buff every 10 pipes, capped cleanly at 1.5x
+        if (newScore % PIPES_PER_SPEED_BUFF == 0 && speedMultiplier < MAX_SPEED_MULTIPLIER) {
+            speedMultiplier = min(MAX_SPEED_MULTIPLIER, speedMultiplier + SPEED_MULTIPLIER_STEP)
+            speedIncreased = true
         }
 
-        // Toggle moving vertical pipes every 15 points (from original Pipes.cs)
-        if (newScore % PIPES_PER_MOVABLE_TOGGLE == 0) {
-            isPipesMovable = !isPipesMovable
-            showStatusBanner(if (isPipesMovable) "MOVING PIPES!" else "STEADY PIPES!")
+        // 2. Clear active modifier after 10 pipes
+        if (activeModifier != GameModifier.NONE && newScore >= modifierEndScore) {
+            activeModifier = GameModifier.NONE
+            modifierEndScore = 0
+            showStatusBanner(if (speedIncreased) "SPEED UP! NORMAL MODE" else "NORMAL MODE!")
+            return
+        }
+
+        // 3. Trigger a random playable special mode every 20 pipes (lasts 10 pipes)
+        if (newScore % PIPES_PER_MODIFIER == 0) {
+            val candidates = PLAYABLE_MODIFIERS.filter { it != lastModifier }
+            val chosen = candidates[random.nextInt(candidates.size)]
+            activeModifier = chosen
+            lastModifier = chosen
+            modifierEndScore = newScore + MODIFIER_DURATION_PIPES
+            showStatusBanner(chosen.bannerText)
+            return
+        }
+
+        if (speedIncreased) {
+            showStatusBanner("SPEED UP!")
         }
     }
 
     private fun spawnPipe() {
         val spawnX = (worldWidth / 2f) + PIPE_WIDTH * 1.2f
-        val randomY = PIPE_SPAWN_MIN_Y + random.nextFloat() * (PIPE_SPAWN_MAX_Y - PIPE_SPAWN_MIN_Y)
-        val randomSpeed = (0.3f + random.nextFloat() * 0.4f).coerceIn(0.3f, 0.7f)
+
+        val (minY, maxY, gap) = when (activeModifier) {
+            GameModifier.MOVING_PIPES -> Triple(-0.8f, 0.8f, INITIAL_GAP_CLEARANCE + 0.18f)
+            GameModifier.CLASSIC_TIGHT -> Triple(-1.45f, 1.45f, INITIAL_GAP_CLEARANCE - 0.22f)
+            else -> Triple(PIPE_SPAWN_MIN_Y, PIPE_SPAWN_MAX_Y, INITIAL_GAP_CLEARANCE)
+        }
+
+        val randomY = minY + random.nextFloat() * (maxY - minY)
+        val randomSpeed = 0.45f + random.nextFloat() * 0.40f
         val randomDir = if (random.nextBoolean()) 1f else -1f
 
         _pipes.add(
@@ -438,7 +503,7 @@ class FlappyGameEngine(
                 x = spawnX,
                 initialY = randomY,
                 y = randomY,
-                gapClearance = INITIAL_GAP_CLEARANCE,
+                gapClearance = gap,
                 scored = false,
                 randomSpeed = randomSpeed,
                 randomDir = randomDir,
@@ -449,20 +514,17 @@ class FlappyGameEngine(
     private fun checkCollisions() {
         if (immune) return
 
-        // Ceiling death (GameManager.cs: player.transform.position.y > 8.0f)
         if (birdY > CEILING_DEATH_Y) {
             triggerCollision()
             return
         }
 
-        // Ground collision
         if (birdY - BIRD_COLLIDER_RADIUS <= GROUND_TOP_Y) {
             birdY = GROUND_TOP_Y + BIRD_COLLIDER_RADIUS
             triggerCollision()
             return
         }
 
-        // Pipe AABB vs bird circle collision
         val halfPipeW = PIPE_WIDTH / 2f
         for (pipe in _pipes) {
             if (abs(birdX - pipe.x) > halfPipeW + BIRD_COLLIDER_RADIUS) continue
@@ -470,7 +532,6 @@ class FlappyGameEngine(
             val pipeLeft = pipe.x - halfPipeW
             val pipeRight = pipe.x + halfPipeW
 
-            // Top pipe extends well above ceiling so player cannot fly over it
             val hitsTopPipe = circleIntersectsRect(
                 cx = birdX,
                 cy = birdY,
@@ -481,7 +542,6 @@ class FlappyGameEngine(
                 top = CEILING_DEATH_Y + 5f,
             )
 
-            // Bottom pipe extends down into ground
             val hitsBottomPipe = circleIntersectsRect(
                 cx = birdX,
                 cy = birdY,

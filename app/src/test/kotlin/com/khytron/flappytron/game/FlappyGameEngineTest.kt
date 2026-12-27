@@ -2,12 +2,32 @@ package com.khytron.flappytron.game
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
 
 class FlappyGameEngineTest {
+
+    private fun autopilotToScore(engine: FlappyGameEngine, targetScore: Int, maxSteps: Int = 15000) {
+        var steps = 0
+        while (engine.score < targetScore && steps < maxSteps) {
+            if (engine.phase == GamePhase.PLAYING) {
+                val targetY = engine.pipes.firstOrNull { !it.scored }?.y ?: 0f
+                if (engine.birdY < targetY - 0.12f && engine.birdVelocityY < 0.6f) {
+                    engine.flap()
+                }
+                engine.update(0.025f)
+            } else if (engine.phase == GamePhase.QUIZ) {
+                // Should rarely happen with autopilot, but revive if needed
+                engine.submitQuizAnswer("yaya")
+            } else if (engine.phase == GamePhase.COUNTDOWN) {
+                engine.update(0.05f)
+            }
+            steps++
+        }
+    }
 
     @Test
     fun startsInMenuAndTransitionsToPlayingOnStart() {
@@ -18,37 +38,52 @@ class FlappyGameEngineTest {
         assertEquals(5, engine.highScore)
         assertEquals(1, engine.pipes.size) // Decorative start pipe
 
-        engine.startGame()
+        engine.startGame(withInitialFlap = true)
 
         assertEquals(GamePhase.PLAYING, engine.phase)
         assertEquals(0, engine.score)
+        assertEquals(FlappyGameEngine.BASE_FLAP_VELOCITY, engine.birdVelocityY, 0.001f)
         assertTrue(events.contains(GameEvent.Swoosh))
         assertTrue(engine.pipes.isEmpty())
+    }
+
+    @Test
+    fun returnToMenuResetsGameToBootState() {
+        val engine = FlappyGameEngine(initialHighScore = 3, random = Random(9))
+        engine.startGame()
+        engine.update(0.05f)
+
+        engine.returnToMenu()
+
+        assertEquals(GamePhase.MENU, engine.phase)
+        assertEquals(0, engine.score)
+        assertEquals(1.0f, engine.speedMultiplier, 0.001f)
+        assertEquals(GameModifier.NONE, engine.activeModifier)
+        assertEquals(1, engine.pipes.size)
     }
 
     @Test
     fun flapAppliesUpwardVelocityAndGravityPullsDown() {
         val events = mutableListOf<GameEvent>()
         val engine = FlappyGameEngine(random = Random(2)) { events += it }
-        engine.startGame()
+        engine.startGame(withInitialFlap = false)
 
         engine.flap()
-        assertEquals(FlappyGameEngine.FLAP_VELOCITY, engine.birdVelocityY, 0.001f)
+        assertEquals(FlappyGameEngine.BASE_FLAP_VELOCITY, engine.birdVelocityY, 0.001f)
         assertTrue(events.contains(GameEvent.Flap))
 
         val yBefore = engine.birdY
         engine.update(0.05f)
         assertTrue(engine.birdY > yBefore)
-        assertTrue(engine.birdVelocityY < FlappyGameEngine.FLAP_VELOCITY)
+        assertTrue(engine.birdVelocityY < FlappyGameEngine.BASE_FLAP_VELOCITY)
     }
 
     @Test
     fun groundCollisionOpensQuizAndCorrectAnswerRevivesWithCountdownAndImmunity() {
         val events = mutableListOf<GameEvent>()
         val engine = FlappyGameEngine(random = Random(3)) { events += it }
-        engine.startGame()
+        engine.startGame(withInitialFlap = false)
 
-        // Let bird fall to the ground
         repeat(60) {
             if (engine.phase == GamePhase.PLAYING) {
                 engine.update(0.05f)
@@ -59,13 +94,11 @@ class FlappyGameEngineTest {
         assertNotNull(engine.currentQuestion)
         assertTrue(events.contains(GameEvent.Hit))
 
-        // Submit correct answer -> countdown 3..2..1
         val answer = engine.currentQuestion!!.primaryAnswer
         assertTrue(engine.submitQuizAnswer(answer))
         assertEquals(GamePhase.COUNTDOWN, engine.phase)
         assertEquals(3, engine.countdownDigit)
 
-        // Advance frame-by-frame until countdown finishes
         var ticks = 0
         while (engine.phase == GamePhase.COUNTDOWN && ticks < 100) {
             engine.update(0.05f)
@@ -79,62 +112,50 @@ class FlappyGameEngineTest {
     }
 
     @Test
-    fun passingPipeIncrementsScoreAndEmitsScoreEvent() {
-        val events = mutableListOf<GameEvent>()
-        val engine = FlappyGameEngine(random = Random(10)) { events += it }
-        engine.startGame()
+    fun speedBuffTriggersEveryTenPipesAndCapsAtOnePointFiveX() {
+        val engine = FlappyGameEngine(random = Random(42))
+        engine.startGame(withInitialFlap = false)
+        assertEquals(1.0f, engine.speedMultiplier, 0.001f)
 
-        // Steer bird smoothly toward the upcoming pipe gap until it scores
-        repeat(150) {
-            if (engine.phase == GamePhase.PLAYING) {
-                val targetY = engine.pipes.firstOrNull { !it.scored }?.y ?: 0f
-                if (engine.birdY < targetY - 0.15f && engine.birdVelocityY < 0.5f) {
-                    engine.flap()
-                }
-                engine.update(0.03f)
-            }
-        }
+        autopilotToScore(engine, 10)
+        assertEquals(10, engine.score)
+        assertEquals(1.1f, engine.speedMultiplier, 0.001f)
+        assertEquals(GameModifier.NONE, engine.activeModifier)
 
-        assertTrue("Expected score >= 1 after passing first pipe", engine.score >= 1)
-        assertTrue(events.contains(GameEvent.Score))
+        // Reach 60 pipes -> speed must be capped cleanly at 1.5x
+        autopilotToScore(engine, 60)
+        assertEquals(60, engine.score)
+        assertEquals(1.5f, engine.speedMultiplier, 0.001f)
     }
 
     @Test
-    fun speedIncreasesEveryFivePointsAndResetsOnNewRun() {
-        val engine = FlappyGameEngine(random = Random(42))
-        engine.startGame()
-        val initialSpeed = engine.currentPipeSpeed
+    fun randomModifierActivatesAtTwentyPipesAndClearsAfterTenPipes() {
+        val engine = FlappyGameEngine(random = Random(77))
+        engine.startGame(withInitialFlap = false)
 
-        var steps = 0
-        while (engine.score < 5 && steps < 900) {
-            if (engine.phase == GamePhase.PLAYING) {
-                val targetY = engine.pipes.firstOrNull { !it.scored }?.y ?: 0f
-                if (engine.birdY < targetY - 0.15f && engine.birdVelocityY < 0.5f) {
-                    engine.flap()
-                }
-                engine.update(0.03f)
-            }
-            steps++
-        }
+        autopilotToScore(engine, 20)
+        assertEquals(20, engine.score)
+        assertNotEquals(GameModifier.NONE, engine.activeModifier)
+        assertEquals(10, engine.modifierPipesRemaining)
 
-        assertEquals(5, engine.score)
-        assertTrue(
-            "Expected speed (${engine.currentPipeSpeed}) to exceed initialSpeed ($initialSpeed)",
-            engine.currentPipeSpeed > initialSpeed,
-        )
-        assertEquals("SPEED UP!", engine.statusBannerText)
+        // Still active at 25 with 5 pipes remaining
+        autopilotToScore(engine, 25)
+        assertNotEquals(GameModifier.NONE, engine.activeModifier)
+        assertEquals(5, engine.modifierPipesRemaining)
 
-        engine.startGame()
-        assertEquals(initialSpeed, engine.currentPipeSpeed, 0.001f)
+        // Clears at 30 pipes!
+        autopilotToScore(engine, 30)
+        assertEquals(30, engine.score)
+        assertEquals(GameModifier.NONE, engine.activeModifier)
+        assertEquals(0, engine.modifierPipesRemaining)
     }
 
     @Test
     fun wrongQuizAnswerTriggersGameOverAndRevealsAnswer() {
         val events = mutableListOf<GameEvent>()
         val engine = FlappyGameEngine(random = Random(4)) { events += it }
-        engine.startGame()
+        engine.startGame(withInitialFlap = false)
 
-        // Fall into ground
         repeat(60) {
             if (engine.phase == GamePhase.PLAYING) engine.update(0.05f)
         }
@@ -151,7 +172,6 @@ class FlappyGameEngineTest {
     fun pauseAndResumeFreezeAndRestoreSimulation() {
         val engine = FlappyGameEngine(random = Random(5))
         engine.startGame()
-        engine.flap()
         engine.update(0.05f)
 
         engine.pauseGame()
