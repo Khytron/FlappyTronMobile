@@ -59,7 +59,11 @@ class MainActivity : ComponentActivity() {
             initialHighScore = preferences.highScore,
             onEvent = ::handleGameEvent,
         )
-        gameEngine.setQuizQuestions(flashcardRepository.getActiveQuestions())
+        val initialActiveDeck = flashcardRepository.getActiveDeck()
+        gameEngine.setQuizQuestions(
+            questions = initialActiveDeck.questions,
+            isDefaultDeck = initialActiveDeck.isDefault,
+        )
 
         setContent {
             var volumeStateIndex by remember { mutableIntStateOf(soundController.volumeStateIndex) }
@@ -99,7 +103,11 @@ class MainActivity : ComponentActivity() {
                 leaderboardRepository = leaderboardRepository,
                 flashcardRepository = flashcardRepository,
                 onActiveDeckChanged = {
-                    gameEngine.setQuizQuestions(flashcardRepository.getActiveQuestions())
+                    val activeDeck = flashcardRepository.getActiveDeck()
+                    gameEngine.setQuizQuestions(
+                        questions = activeDeck.questions,
+                        isDefaultDeck = activeDeck.isDefault,
+                    )
                 },
                 onCycleVolume = {
                     val next = soundController.cycleVolumeState()

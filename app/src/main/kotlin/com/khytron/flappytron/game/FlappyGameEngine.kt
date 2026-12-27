@@ -301,12 +301,15 @@ class FlappyGameEngine(
 
     // Quiz, Hints & Countdown state
     private var activeQuizPool: List<QuizQuestion> = QuizRepository.questions
+    var isUsingDefaultDeck: Boolean = true
+        private set
     private val runQuestionDeck = mutableListOf<QuizQuestion>()
     var currentQuestion: QuizQuestion? = null
         private set
 
-    fun setQuizQuestions(questions: List<QuizQuestion>) {
+    fun setQuizQuestions(questions: List<QuizQuestion>, isDefaultDeck: Boolean = true) {
         activeQuizPool = if (questions.isNotEmpty()) questions.toList() else QuizRepository.questions
+        isUsingDefaultDeck = isDefaultDeck
         runQuestionDeck.clear()
     }
     var hintsRemaining: Int = MAX_HINTS_PER_RUN
@@ -506,6 +509,7 @@ class FlappyGameEngine(
     }
 
     private fun updateHighScoreIfNeeded() {
+        if (!isUsingDefaultDeck) return
         if (score > highScore) {
             highScore = score
             isNewHighScore = true

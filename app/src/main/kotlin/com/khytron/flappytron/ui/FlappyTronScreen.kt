@@ -396,6 +396,7 @@ fun FlappyTronScreen(
                     score = observedScore,
                     highScore = observedHighScore,
                     isNewHighScore = engine.isNewHighScore,
+                    isUsingDefaultDeck = engine.isUsingDefaultDeck,
                     hasUploadedPb = hasUploadedCurrentPb,
                     revealedAnswer = engine.lastRevealedAnswer,
                     pixelFont = pixelFont,
@@ -434,7 +435,9 @@ fun FlappyTronScreen(
                 },
                 onSubmit = {
                     val repo = leaderboardRepository
-                    if (repo == null) {
+                    if (!engine.isUsingDefaultDeck) {
+                        uploadError = "Switch to Default deck to upload PB."
+                    } else if (repo == null) {
                         uploadError = "Leaderboard unavailable."
                     } else if (!LeaderboardRepository.isValidPlayerName(uploadPlayerName)) {
                         uploadError = "Use 1–15 letters or numbers only."
@@ -1220,6 +1223,7 @@ private fun GameOverOverlay(
     score: Int,
     highScore: Int,
     isNewHighScore: Boolean,
+    isUsingDefaultDeck: Boolean,
     hasUploadedPb: Boolean,
     revealedAnswer: String,
     pixelFont: FontFamily,
@@ -1327,8 +1331,28 @@ private fun GameOverOverlay(
                     }
                 }
 
-                // Upload PB button whenever the player beats their personal best
-                if (isNewHighScore && highScore > 0) {
+                // Upload PB button whenever the player beats their personal best on the Default deck
+                if (!isUsingDefaultDeck) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(PanelInset, RoundedCornerShape(6.dp))
+                            .border(2.dp, ArcadePurple, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "Custom Deck active — switch to Default deck to set a PB & upload to Leaderboard.",
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp,
+                            color = FlappyDarkText,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                } else if (isNewHighScore && highScore > 0) {
                     Spacer(modifier = Modifier.height(14.dp))
                     RetroAccentButton(
                         label = if (hasUploadedPb) "PB UPLOADED!" else "UPLOAD PB",

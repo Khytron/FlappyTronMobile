@@ -418,4 +418,47 @@ class FlappyGameEngineTest {
         engine.returnToMenu()
         assertTrue(events.contains(GameEvent.BiomeChanged(0)))
     }
+
+    @Test
+    fun customDeckDoesNotUpdatePersonalBestOrEmitHighScore() {
+        val events = mutableListOf<GameEvent>()
+        val engine = FlappyGameEngine(initialHighScore = 2, random = Random(17)) { events += it }
+        engine.setQuizQuestions(
+            questions = listOf(QuizQuestion("Custom?", listOf("Yes"), "Hint")),
+            isDefaultDeck = false,
+        )
+        engine.startGame(withInitialFlap = false)
+        assertFalse(engine.isUsingDefaultDeck)
+
+        // Score 4 pipes (> initialHighScore of 2) then answer quiz wrong to reach GAME_OVER
+        autopilotToPipes(engine, 4)
+        var ticks = 0
+        while (engine.phase == GamePhase.PLAYING && ticks < 200) {
+            engine.update(0.03f)
+            ticks++
+        }
+        assertEquals(GamePhase.QUIZ, engine.phase)
+        assertFalse(engine.submitQuizAnswer("wrong answer"))
+        assertEquals(GamePhase.GAME_OVER, engine.phase)
+        assertEquals(2, engine.highScore)
+        assertFalse(engine.isNewHighScore)
+        assertTrue(events.none { it is GameEvent.HighScoreUpdated })
+
+        // Switching back to Default deck re-enables PB tracking
+        engine.setQuizQuestions(QuizRepository.questions, isDefaultDeck = true)
+        assertTrue(engine.isUsingDefaultDeck)
+        engine.startGame(withInitialFlap = false)
+        autopilotToPipes(engine, 4)
+        ticks = 0
+        while (engine.phase == GamePhase.PLAYING && ticks < 200) {
+            engine.update(0.03f)
+            ticks++
+        }
+        assertEquals(GamePhase.QUIZ, engine.phase)
+        assertFalse(engine.submitQuizAnswer("wrong answer"))
+        assertEquals(GamePhase.GAME_OVER, engine.phase)
+        assertTrue(engine.highScore >= 4)
+        assertTrue(engine.isNewHighScore)
+        assertTrue(events.any { it is GameEvent.HighScoreUpdated })
+    }
 }

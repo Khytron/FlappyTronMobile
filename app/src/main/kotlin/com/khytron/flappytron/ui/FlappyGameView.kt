@@ -46,8 +46,10 @@ class FlappyGameView(
         val bgRes: Int,
         val pipeRes: Int,
         val groundRes: Int,
-        val particleStyle: Int, // 0=none, 1=falling, 2=rising, 3=drifting, 4=sparkle
+        val particleStyle: Int, // 0=none, 1=falling, 2=rising, 3=drifting, 4=sparkle, 5=birds, 6=rain streaks, 7=bubbles
         val particleColors: IntArray,
+        val hasMovingStars: Boolean = false,
+        val hasShootingStars: Boolean = false,
     )
 
     private class BiomeBitmaps(
@@ -59,58 +61,58 @@ class FlappyGameView(
     )
 
     private val biomeSpecs: Array<BiomeSpec> = arrayOf(
-        // 0 (0): Sunny Meadow
-        BiomeSpec(0xFF4EC0CA.toInt(), 0xFFDED895.toInt(), R.drawable.bg_sky, R.drawable.pipe, R.drawable.ground_tile, 0, intArrayOf()),
+        // 0 (0): Sunny Meadow — subtle distant animated birds gliding across the sky!
+        BiomeSpec(0xFF4EC0CA.toInt(), 0xFFDED895.toInt(), R.drawable.bg_sky, R.drawable.pipe, R.drawable.ground_tile, 5, intArrayOf(0x275B68, 0xE8F6F8)),
         // 1 (40): Amber Autumn
         BiomeSpec(0xFFD66843.toInt(), 0xFFB57B4C.toInt(), R.drawable.bg_biome_1, R.drawable.pipe_biome_1, R.drawable.ground_biome_1, 1, intArrayOf(0xFFD24C, 0xFF6B2B, 0xD9381E)),
         // 2 (80): Abyssal Magma / Underworld
         BiomeSpec(0xFF1A0810.toInt(), 0xFF2C151B.toInt(), R.drawable.bg_biome_2, R.drawable.pipe_biome_2, R.drawable.ground_biome_2, 2, intArrayOf(0xFF8C24, 0xFFE066)),
         // 3 (120): Astral Void / Crystal Rift
-        BiomeSpec(0xFF090616.toInt(), 0xFFD4C9A1.toInt(), R.drawable.bg_biome_3, R.drawable.pipe_biome_3, R.drawable.ground_biome_3, 3, intArrayOf(0xE48CFF, 0xFFFFFF)),
+        BiomeSpec(0xFF090616.toInt(), 0xFFD4C9A1.toInt(), R.drawable.bg_biome_3, R.drawable.pipe_biome_3, R.drawable.ground_biome_3, 3, intArrayOf(0xE48CFF, 0xFFFFFF), hasMovingStars = true, hasShootingStars = true),
         // 4 (160): Celestial Aurora Sanctuary
-        BiomeSpec(0xFF061326.toInt(), 0xFF1B4157.toInt(), R.drawable.bg_biome_4, R.drawable.pipe_biome_4, R.drawable.ground_biome_4, 4, intArrayOf(0xFFE57F, 0x52FFBE, 0xFFFFFF)),
+        BiomeSpec(0xFF061326.toInt(), 0xFF1B4157.toInt(), R.drawable.bg_biome_4, R.drawable.pipe_biome_4, R.drawable.ground_biome_4, 4, intArrayOf(0xFFE57F, 0x52FFBE, 0xFFFFFF), hasMovingStars = true, hasShootingStars = true),
         // 5 (200): Sakura Spring
         BiomeSpec(0xFFF598B8.toInt(), 0xFFD4B09B.toInt(), R.drawable.bg_biome_5, R.drawable.pipe_biome_5, R.drawable.ground_biome_5, 1, intArrayOf(0xFFD1E3, 0xFF9EC0, 0xFFFFFF)),
-        // 6 (240): Sunken Atlantis
-        BiomeSpec(0xFF0A3A52.toInt(), 0xFFC2B280.toInt(), R.drawable.bg_biome_6, R.drawable.pipe_biome_6, R.drawable.ground_biome_6, 2, intArrayOf(0xA6FFF5, 0xFFFFFF)),
+        // 6 (240): Sunken Atlantis — rising translucent bubbles with white highlight glints!
+        BiomeSpec(0xFF0A3A52.toInt(), 0xFFC2B280.toInt(), R.drawable.bg_biome_6, R.drawable.pipe_biome_6, R.drawable.ground_biome_6, 7, intArrayOf(0xA6FFF5, 0xFFFFFF)),
         // 7 (280): Golden Pharaoh Sands
         BiomeSpec(0xFF2C6BB0.toInt(), 0xFFE0BC75.toInt(), R.drawable.bg_biome_7, R.drawable.pipe_biome_7, R.drawable.ground_biome_7, 3, intArrayOf(0xFFF0B3, 0xE8B65A)),
         // 8 (320): Emerald Rainforest
         BiomeSpec(0xFF1C5C4A.toInt(), 0xFF5C4028.toInt(), R.drawable.bg_biome_8, R.drawable.pipe_biome_8, R.drawable.ground_biome_8, 4, intArrayOf(0xCCFF66, 0x7AF2FF)),
         // 9 (360): Glacier Peaks
-        BiomeSpec(0xFF245C8C.toInt(), 0xFFD8F1FA.toInt(), R.drawable.bg_biome_9, R.drawable.pipe_biome_9, R.drawable.ground_biome_9, 1, intArrayOf(0xFFFFFF, 0xCCF5FF)),
-        // 10 (400): Cyberpunk Neon City
-        BiomeSpec(0xFF090418.toInt(), 0xFF18162E.toInt(), R.drawable.bg_biome_10, R.drawable.pipe_biome_10, R.drawable.ground_biome_10, 1, intArrayOf(0x00F5FF, 0xFF2E93)),
+        BiomeSpec(0xFF245C8C.toInt(), 0xFFD8F1FA.toInt(), R.drawable.bg_biome_9, R.drawable.pipe_biome_9, R.drawable.ground_biome_9, 1, intArrayOf(0xFFFFFF, 0xCCF5FF), hasMovingStars = true),
+        // 10 (400): Cyberpunk Neon City — sleek neon rain streaks + moving stars
+        BiomeSpec(0xFF090418.toInt(), 0xFF18162E.toInt(), R.drawable.bg_biome_10, R.drawable.pipe_biome_10, R.drawable.ground_biome_10, 6, intArrayOf(0x00F5FF, 0xFF2E93), hasMovingStars = true),
         // 11 (440): Bioluminescent Mushroom Cavern
-        BiomeSpec(0xFF0A0C24.toInt(), 0xFF1F2A4D.toInt(), R.drawable.bg_biome_11, R.drawable.pipe_biome_11, R.drawable.ground_biome_11, 2, intArrayOf(0x45F5D8, 0xFF70D9)),
+        BiomeSpec(0xFF0A0C24.toInt(), 0xFF1F2A4D.toInt(), R.drawable.bg_biome_11, R.drawable.pipe_biome_11, R.drawable.ground_biome_11, 2, intArrayOf(0x45F5D8, 0xFF70D9), hasMovingStars = true),
         // 12 (480): Steampunk Skyworks
         BiomeSpec(0xFF7A5B47.toInt(), 0xFF6E5442.toInt(), R.drawable.bg_biome_12, R.drawable.pipe_biome_12, R.drawable.ground_biome_12, 3, intArrayOf(0xFFF2D4, 0xFFE099)),
         // 13 (520): Candy Kingdom
         BiomeSpec(0xFF6ED8FF.toInt(), 0xFFF2C48D.toInt(), R.drawable.bg_biome_13, R.drawable.pipe_biome_13, R.drawable.ground_biome_13, 1, intArrayOf(0xFF5E9C, 0xFFD24C, 0x5CE1FF)),
         // 14 (560): Haunted Midnight Manor
-        BiomeSpec(0xFF0D0B1A.toInt(), 0xFF353547.toInt(), R.drawable.bg_biome_14, R.drawable.pipe_biome_14, R.drawable.ground_biome_14, 3, intArrayOf(0x82FF70, 0xD6E8FF)),
+        BiomeSpec(0xFF0D0B1A.toInt(), 0xFF353547.toInt(), R.drawable.bg_biome_14, R.drawable.pipe_biome_14, R.drawable.ground_biome_14, 3, intArrayOf(0x82FF70, 0xD6E8FF), hasMovingStars = true),
         // 15 (600): Toxic Wasteland
         BiomeSpec(0xFF2E3818.toInt(), 0xFF424739.toInt(), R.drawable.bg_biome_15, R.drawable.pipe_biome_15, R.drawable.ground_biome_15, 2, intArrayOf(0xA8FF2E, 0xFFD82E)),
         // 16 (640): Crystalline Geode Cavern
-        BiomeSpec(0xFF10183D.toInt(), 0xFF2E3F73.toInt(), R.drawable.bg_biome_16, R.drawable.pipe_biome_16, R.drawable.ground_biome_16, 4, intArrayOf(0x70E8FF, 0xFF85DF, 0xFFFFFF)),
+        BiomeSpec(0xFF10183D.toInt(), 0xFF2E3F73.toInt(), R.drawable.bg_biome_16, R.drawable.pipe_biome_16, R.drawable.ground_biome_16, 4, intArrayOf(0x70E8FF, 0xFF85DF, 0xFFFFFF), hasMovingStars = true),
         // 17 (680): Red Mars Colony
-        BiomeSpec(0xFF6E281C.toInt(), 0xFF9E4229.toInt(), R.drawable.bg_biome_17, R.drawable.pipe_biome_17, R.drawable.ground_biome_17, 3, intArrayOf(0xFFB28A, 0xE88F61)),
-        // 18 (720): Stormy Thunder Peaks
-        BiomeSpec(0xFF151D29.toInt(), 0xFF323E4F.toInt(), R.drawable.bg_biome_18, R.drawable.pipe_biome_18, R.drawable.ground_biome_18, 1, intArrayOf(0xA6D8FF, 0xFFF59D)),
+        BiomeSpec(0xFF6E281C.toInt(), 0xFF9E4229.toInt(), R.drawable.bg_biome_17, R.drawable.pipe_biome_17, R.drawable.ground_biome_17, 3, intArrayOf(0xFFB28A, 0xE88F61), hasMovingStars = true),
+        // 18 (720): Stormy Thunder Peaks — sleek slanted/vertical rain streaks
+        BiomeSpec(0xFF151D29.toInt(), 0xFF323E4F.toInt(), R.drawable.bg_biome_18, R.drawable.pipe_biome_18, R.drawable.ground_biome_18, 6, intArrayOf(0xA6D8FF, 0xD4EAFF)),
         // 19 (760): Synthwave Outrun
-        BiomeSpec(0xFF12042B.toInt(), 0xFF1A0838.toInt(), R.drawable.bg_biome_19, R.drawable.pipe_biome_19, R.drawable.ground_biome_19, 3, intArrayOf(0x00F5FF, 0xFF2E93, 0xFFF066)),
-        // 20 (800): Floating Sky Citadel
-        BiomeSpec(0xFF1F75DB.toInt(), 0xFFDCEAF7.toInt(), R.drawable.bg_biome_20, R.drawable.pipe_biome_20, R.drawable.ground_biome_20, 1, intArrayOf(0xFFFFFF, 0xFFE484)),
+        BiomeSpec(0xFF12042B.toInt(), 0xFF1A0838.toInt(), R.drawable.bg_biome_19, R.drawable.pipe_biome_19, R.drawable.ground_biome_19, 3, intArrayOf(0x00F5FF, 0xFF2E93, 0xFFF066), hasMovingStars = true, hasShootingStars = true),
+        // 20 (800): Floating Sky Citadel — subtle distant sky birds above the clouds!
+        BiomeSpec(0xFF1F75DB.toInt(), 0xFFDCEAF7.toInt(), R.drawable.bg_biome_20, R.drawable.pipe_biome_20, R.drawable.ground_biome_20, 5, intArrayOf(0xFFFFFF, 0xFFE484)),
         // 21 (840): Bamboo Mist Highlands
         BiomeSpec(0xFF4B8F7C.toInt(), 0xFF7A8C7D.toInt(), R.drawable.bg_biome_21, R.drawable.pipe_biome_21, R.drawable.ground_biome_21, 3, intArrayOf(0xC8FFC2, 0xFFFFFF)),
         // 22 (880): Solar Corona
         BiomeSpec(0xFF4D0E04.toInt(), 0xFFB83E0E.toInt(), R.drawable.bg_biome_22, R.drawable.pipe_biome_22, R.drawable.ground_biome_22, 2, intArrayOf(0xFFF275, 0xFFFFFF, 0xFF8C1A)),
-        // 23 (920): Quantum Matrix
-        BiomeSpec(0xFF020A05.toInt(), 0xFF0A1F12.toInt(), R.drawable.bg_biome_23, R.drawable.pipe_biome_23, R.drawable.ground_biome_23, 1, intArrayOf(0x38FF85, 0xC8FFD8)),
+        // 23 (920): Quantum Matrix — sleek falling digital green code streaks + moving stars
+        BiomeSpec(0xFF020A05.toInt(), 0xFF0A1F12.toInt(), R.drawable.bg_biome_23, R.drawable.pipe_biome_23, R.drawable.ground_biome_23, 6, intArrayOf(0x38FF85, 0xC8FFD8), hasMovingStars = true),
         // 24 (960): Event Horizon Singularity
-        BiomeSpec(0xFF04030A.toInt(), 0xFF1A1429.toInt(), R.drawable.bg_biome_24, R.drawable.pipe_biome_24, R.drawable.ground_biome_24, 4, intArrayOf(0xFFBE4F, 0xFFFFFF, 0xB8D8FF)),
+        BiomeSpec(0xFF04030A.toInt(), 0xFF1A1429.toInt(), R.drawable.bg_biome_24, R.drawable.pipe_biome_24, R.drawable.ground_biome_24, 4, intArrayOf(0xFFBE4F, 0xFFFFFF, 0xB8D8FF), hasMovingStars = true, hasShootingStars = true),
         // 25 (1000+): Ascended Prismatic Infinity
-        BiomeSpec(0xFF0A0E2B.toInt(), 0xFF1F2B54.toInt(), R.drawable.bg_biome_25, R.drawable.pipe_biome_25, R.drawable.ground_biome_25, 4, intArrayOf(0xFFE882, 0x52FFBE, 0xFF75C3, 0x5CE1FF)),
+        BiomeSpec(0xFF0A0E2B.toInt(), 0xFF1F2B54.toInt(), R.drawable.bg_biome_25, R.drawable.pipe_biome_25, R.drawable.ground_biome_25, 4, intArrayOf(0xFFE882, 0x52FFBE, 0xFF75C3, 0x5CE1FF), hasMovingStars = true, hasShootingStars = true),
     )
 
     private val loadedBiomes = AtomicReferenceArray<BiomeBitmaps?>(biomeSpecs.size)
@@ -161,6 +163,7 @@ class FlappyGameView(
     private var frameCallbackPosted = false
     private var lastFrameNanos = 0L
     private var currentFrameNanos = 0L
+    private var ambientClockSeconds = 0f
 
     init {
         val res = context.resources
@@ -238,6 +241,9 @@ class FlappyGameView(
         if (!frameCallbackPosted) return
         if (lastFrameNanos != 0L) {
             val dt = (frameTimeNanos - lastFrameNanos) * 1e-9f
+            if (engine.phase == GamePhase.MENU || engine.phase == GamePhase.PLAYING) {
+                ambientClockSeconds += dt.coerceIn(0f, 0.033f)
+            }
             engine.update(dt)
         }
         lastFrameNanos = frameTimeNanos
@@ -505,8 +511,6 @@ class FlappyGameView(
         blend: Float,
     ) {
         val spec = if (blend > 0.5f) nextSpec else curSpec
-        if (spec.particleStyle == 0 || spec.particleColors.isEmpty()) return
-
         val alphaScale = when {
             curSpec === nextSpec -> 1f
             blend > 0.5f -> (blend - 0.5f) * 2f
@@ -514,13 +518,21 @@ class FlappyGameView(
         }
         if (alphaScale <= 0.04f) return
 
-        val clock = engine.modeClockSeconds
+        val clock = ambientClockSeconds
         val baseAlpha = (alphaScale * 220f).roundToInt().coerceIn(0, 255)
+
+        // Subtle moving twinkling pixel stars (+ optional shooting stars on cosmic biomes)
+        if (spec.hasMovingStars) {
+            drawMovingStars(canvas, w, groundY, clock, baseAlpha, spec.hasShootingStars)
+        }
+
+        if (spec.particleStyle == 0 || spec.particleColors.isEmpty()) return
+
         val colors = spec.particleColors
         val count = 11
 
         when (spec.particleStyle) {
-            1 -> { // Falling (leaves, petals, snow, neon rain, sprinkles)
+            1 -> { // Falling (leaves, petals, snow, sprinkles)
                 for (i in 0 until count) {
                     val px = w - ((clock * (58f + i * 8f) + i * 137f) % (w + 20f))
                     val py = ((clock * (48f + i * 7f) + i * 97f) % groundY)
@@ -530,7 +542,7 @@ class FlappyGameView(
                 }
             }
 
-            2 -> { // Rising (embers, bubbles, spores, acid mist, solar sparks)
+            2 -> { // Rising (embers, spores, acid mist, solar sparks)
                 for (i in 0 until count) {
                     val px = ((i * 89 + 19) % 100) / 100f * w + sin(clock * 2.3f + i) * 14f
                     val py = groundY - ((clock * (62f + i * 9f) + i * 109f) % groundY)
@@ -548,7 +560,7 @@ class FlappyGameView(
                 }
             }
 
-            4 -> { // Twinkling cosmic stardust / fireflies / prism glints
+            4 -> { // Twinkling fireflies / cosmic stardust / prism glints
                 for (i in 0 until count + 2) {
                     val px = w - ((clock * (38f + i * 5f) + i * 127f) % (w + 16f))
                     val py = ((i * 67 + 11) % 88) / 100f * groundY + sin(clock * 2.0f + i * 1.3f) * 12f
@@ -557,6 +569,108 @@ class FlappyGameView(
                     solidPaint.color = (pa shl 24) or colors[i % colors.size]
                     canvas.drawRect(px, py, px + 6f, py + 6f, solidPaint)
                 }
+            }
+
+            5 -> { // Subtle distant gliding pixel birds (Sunny Meadow & Sky Citadel)
+                drawDistantBirds(canvas, w, groundY, clock, baseAlpha, colors)
+            }
+
+            6 -> { // Sleek falling rain / neon rain / Matrix code streaks
+                val streakAlpha = (alphaScale * 170f).roundToInt().coerceIn(0, 255)
+                for (i in 0 until count + 4) {
+                    val px = w - ((clock * (34f + i * 5f) + i * 119f) % (w + 12f))
+                    val py = ((clock * (185f + (i % 4) * 32f) + i * 93f) % (groundY + 14f)) - 14f
+                    solidPaint.color = (streakAlpha shl 24) or colors[i % colors.size]
+                    canvas.drawRect(px, py, px + 3f, py + 12f, solidPaint)
+                }
+            }
+
+            7 -> { // Rising translucent bubbles with tiny white highlight glint (Atlantis)
+                val bubbleAlpha = (alphaScale * 140f).roundToInt().coerceIn(0, 255)
+                val glintAlpha = (alphaScale * 220f).roundToInt().coerceIn(0, 255)
+                for (i in 0 until count) {
+                    val size = if (i % 3 == 0) 9f else 6f
+                    val px = ((i * 83 + 17) % 100) / 100f * w + sin(clock * 1.9f + i * 1.1f) * 12f
+                    val py = groundY - ((clock * (40f + i * 6f) + i * 107f) % groundY)
+                    solidPaint.color = (bubbleAlpha shl 24) or colors[0]
+                    canvas.drawRect(px, py, px + size, py + size, solidPaint)
+                    solidPaint.color = (glintAlpha shl 24) or colors[colors.lastIndex]
+                    canvas.drawRect(px + 1f, py + 1f, px + 3f, py + 3f, solidPaint)
+                }
+            }
+        }
+    }
+
+    private fun drawMovingStars(
+        canvas: Canvas,
+        w: Float,
+        groundY: Float,
+        clock: Float,
+        baseAlpha: Int,
+        includeShootingStars: Boolean,
+    ) {
+        val skyLimit = groundY * 0.62f
+        val starCount = 10
+        for (i in 0 until starCount) {
+            val speed = 10f + (i % 4) * 4.5f
+            val px = w - ((clock * speed + i * 131f) % (w + 16f))
+            val py = ((i * 59 + 13) % 88) / 100f * skyLimit + 8f
+            val tw = 0.30f + 0.70f * (0.5f + 0.5f * sin(clock * (1.8f + (i % 3) * 0.8f) + i * 1.9f))
+            val starAlpha = (baseAlpha * 0.82f * tw).roundToInt().coerceIn(0, 255)
+            solidPaint.color = (starAlpha shl 24) or 0xFFFFFF
+            if (i % 3 == 0) {
+                // Crisp 5x5 twinkling pixel '+' star
+                canvas.drawRect(px - 2f, py, px + 3f, py + 1.5f, solidPaint)
+                canvas.drawRect(px, py - 2f, px + 1.5f, py + 3f, solidPaint)
+            } else {
+                // Subtle 3x3 drifting pixel star dot
+                canvas.drawRect(px, py, px + 3f, py + 3f, solidPaint)
+            }
+        }
+
+        if (includeShootingStars) {
+            val period = 6.5f
+            val local = clock % period
+            if (local < 0.85f) {
+                val p = local / 0.85f
+                val sx = w * (0.88f - p * 0.55f)
+                val sy = skyLimit * (0.10f + p * 0.38f)
+                val tailAlpha = ((1f - p) * baseAlpha * 0.78f).roundToInt().coerceIn(0, 255)
+                solidPaint.color = (tailAlpha shl 24) or 0xFFF5D4
+                canvas.drawRect(sx, sy, sx + 5f, sy + 3f, solidPaint)
+                canvas.drawRect(sx + 5f, sy - 3f, sx + 12f, sy - 1f, solidPaint)
+                solidPaint.color = ((tailAlpha / 2) shl 24) or 0xFFFFFF
+                canvas.drawRect(sx + 12f, sy - 6f, sx + 22f, sy - 4f, solidPaint)
+            }
+        }
+    }
+
+    private fun drawDistantBirds(
+        canvas: Canvas,
+        w: Float,
+        groundY: Float,
+        clock: Float,
+        baseAlpha: Int,
+        colors: IntArray,
+    ) {
+        val birdAlpha = (baseAlpha * 0.58f).roundToInt().coerceIn(0, 255)
+        for (i in 0 until 5) {
+            val speed = 22f + (i % 3) * 8.5f
+            val px = w - ((clock * speed + i * 173f) % (w + 40f)) + 16f
+            val basePy = groundY * (0.11f + (i * 0.08f))
+            val py = basePy + sin(clock * 1.1f + i * 1.7f) * 6f
+            val wingUp = sin(clock * 5.2f + i * 1.9f) > 0f
+            val col = colors[i % colors.size]
+            solidPaint.color = (birdAlpha shl 24) or col
+
+            // Tiny crisp 3-rect distant pixel bird silhouette (body + flapping left/right wings)
+            canvas.drawRect(px, py, px + 4f, py + 3f, solidPaint)
+            if (wingUp) {
+                canvas.drawRect(px - 5f, py - 3f, px, py, solidPaint)
+                canvas.drawRect(px + 4f, py - 3f, px + 9f, py, solidPaint)
+            } else {
+                canvas.drawRect(px - 5f, py + 1f, px, py + 4f, solidPaint)
+                canvas.drawRect(px + 4f, py + 1f, px + 9f, py + 4f, solidPaint)
             }
         }
     }

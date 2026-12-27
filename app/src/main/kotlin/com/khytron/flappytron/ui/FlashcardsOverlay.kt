@@ -722,6 +722,18 @@ private fun DeckDetailContent(
         }
     }
 
+    if (!deck.isDefault) {
+        Spacer(modifier = Modifier.height(5.dp))
+        Text(
+            text = "Practice mode: PB & Leaderboard require the Default deck",
+            fontFamily = FontFamily.Monospace,
+            fontSize = 10.sp,
+            color = ArcadePurple,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+
     Spacer(modifier = Modifier.height(8.dp))
 
     RetroInputBox(
