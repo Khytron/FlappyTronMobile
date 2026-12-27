@@ -98,8 +98,8 @@ class FlappyGameEngine(
 
         // Progression rules
         const val PIPES_PER_SPEED_BUFF = 10
-        const val SPEED_MULTIPLIER_FACTOR = 1.17f
-        const val MAX_SPEED_MULTIPLIER = 1.6f
+        const val SPEED_MULTIPLIER_STEP = 0.1f
+        const val MAX_SPEED_MULTIPLIER = 1.7f
         const val PIPES_PER_MODIFIER = 15
         const val MODIFIER_MIN_DURATION_PIPES = 5
         const val MODIFIER_MAX_DURATION_PIPES = 10
@@ -200,7 +200,7 @@ class FlappyGameEngine(
         get() = if (worldWidth >= 10f) 5.0f else 3.8f
     val effectiveSpeedMultiplier: Float
         get() = when (activeModifier) {
-            GameModifier.TURBO_RUSH -> min(1.85f, speedMultiplier + 0.25f)
+            GameModifier.TURBO_RUSH -> min(1.95f, speedMultiplier + 0.25f)
             GameModifier.TIGHT_SQUEEZE -> max(1.0f, speedMultiplier * 0.90f)
             else -> speedMultiplier
         }
@@ -602,9 +602,9 @@ class FlappyGameEngine(
     private fun onPipeClearedMilestone(totalPipes: Int) {
         var speedIncreased = false
 
-        // 1. Speed multiplies by 1.17x every 10 pipes, capped at 1.6x (1.00 -> 1.17 -> 1.37 -> 1.60)
-        if (totalPipes % PIPES_PER_SPEED_BUFF == 0 && speedMultiplier < MAX_SPEED_MULTIPLIER) {
-            speedMultiplier = min(MAX_SPEED_MULTIPLIER, speedMultiplier * SPEED_MULTIPLIER_FACTOR)
+        // 1. Speed increments by +0.1x every 10 pipes up to 1.7x (1.1 -> 1.2 -> ... -> 1.7)
+        if (totalPipes % PIPES_PER_SPEED_BUFF == 0 && speedMultiplier < MAX_SPEED_MULTIPLIER - 0.001f) {
+            speedMultiplier = min(MAX_SPEED_MULTIPLIER, kotlin.math.round((speedMultiplier + SPEED_MULTIPLIER_STEP) * 10f) / 10f)
             speedIncreased = true
         }
 

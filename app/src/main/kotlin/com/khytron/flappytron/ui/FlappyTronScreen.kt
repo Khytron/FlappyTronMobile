@@ -671,9 +671,9 @@ private fun TopHudOverlay(
 
             if (phase == GamePhase.PLAYING && speedMultiplier > 1.05f) {
                 val speedLabel = if (speedMultiplier >= FlappyGameEngine.MAX_SPEED_MULTIPLIER - 0.01f) {
-                    "SPD 1.6X MAX"
+                    "SPD 1.7X MAX"
                 } else {
-                    String.format(Locale.US, "SPD %.2fX", speedMultiplier)
+                    String.format(Locale.US, "SPD %.1fX", speedMultiplier)
                 }
                 Box(
                     modifier = Modifier
