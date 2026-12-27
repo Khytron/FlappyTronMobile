@@ -1,0 +1,127 @@
+package com.khytron.flappytron
+
+import android.media.AudioManager
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.khytron.flappytron.audio.SoundController
+import com.khytron.flappytron.data.GamePreferences
+import com.khytron.flappytron.game.FlappyGameEngine
+import com.khytron.flappytron.game.GameEvent
+import com.khytron.flappytron.game.GamePhase
+import com.khytron.flappytron.ui.FlappyTronScreen
+
+class MainActivity : ComponentActivity() {
+
+    private lateinit var preferences: GamePreferences
+    private lateinit var soundController: SoundController
+    private lateinit var gameEngine: FlappyGameEngine
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        enableEdgeToEdge()
+        volumeControlStream = AudioManager.STREAM_MUSIC
+        configureImmersiveSystemBars()
+
+        preferences = GamePreferences(applicationContext)
+        soundController = SoundController(
+            context = applicationContext,
+            initialVolumeStateIndex = preferences.volumeStateIndex,
+        )
+        gameEngine = FlappyGameEngine(
+            initialHighScore = preferences.highScore,
+            onEvent = ::handleGameEvent,
+        )
+
+        setContent {
+            var volumeStateIndex by remember { mutableIntStateOf(soundController.volumeStateIndex) }
+            val lifecycleOwner = LocalLifecycleOwner.current
+
+            DisposableEffect(lifecycleOwner) {
+                val observer = LifecycleEventObserver { _, event ->
+                    when (event) {
+                        Lifecycle.Event.ON_RESUME -> {
+                            configureImmersiveSystemBars()
+                            soundController.onForeground()
+                        }
+
+                        Lifecycle.Event.ON_PAUSE -> {
+                            gameEngine.pauseGame()
+                            soundController.onBackground()
+                        }
+
+                        else -> Unit
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose {
+                    lifecycleOwner.lifecycle.removeObserver(observer)
+                }
+            }
+
+            BackHandler(enabled = gameEngine.phase == GamePhase.PLAYING) {
+                gameEngine.pauseGame()
+            }
+
+            FlappyTronScreen(
+                engine = gameEngine,
+                volumeStateIndex = volumeStateIndex,
+                onCycleVolume = {
+                    val next = soundController.cycleVolumeState()
+                    preferences.volumeStateIndex = next
+                    volumeStateIndex = next
+                },
+                onExitApp = { finish() },
+                onPhaseChanged = { phase ->
+                    if (phase == GamePhase.PLAYING || phase == GamePhase.COUNTDOWN) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                    if (phase != GamePhase.QUIZ) {
+                        configureImmersiveSystemBars()
+                    }
+                },
+            )
+        }
+    }
+
+    private fun handleGameEvent(event: GameEvent) {
+        when (event) {
+            GameEvent.Flap -> soundController.playFlap()
+            GameEvent.Score -> soundController.playPoint()
+            GameEvent.Hit -> soundController.playHit()
+            GameEvent.Death -> soundController.playDeath()
+            GameEvent.Swoosh -> soundController.playSwoosh()
+            is GameEvent.HighScoreUpdated -> preferences.highScore = event.highScore
+        }
+    }
+
+    private fun configureImmersiveSystemBars() {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.navigationBars())
+        controller.isAppearanceLightStatusBars = true
+    }
+
+    override fun onDestroy() {
+        soundController.release()
+        super.onDestroy()
+    }
+}
