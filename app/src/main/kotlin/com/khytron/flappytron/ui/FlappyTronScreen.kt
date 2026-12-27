@@ -667,6 +667,12 @@ private fun CenterEffectPopup(
     bannerText: String,
     pixelFont: FontFamily,
 ) {
+    // Retain the last non-empty message so the banner keeps its text & size while fading out
+    var lastNonEmptyText by remember { mutableStateOf("") }
+    if (bannerText.isNotEmpty()) {
+        lastNonEmptyText = bannerText
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -674,14 +680,14 @@ private fun CenterEffectPopup(
         contentAlignment = Alignment.Center,
     ) {
         AnimatedVisibility(
-            visible = visible,
+            visible = visible && lastNonEmptyText.isNotEmpty(),
             enter = fadeIn(tween(140)) + scaleIn(
                 initialScale = 0.72f,
                 animationSpec = spring(dampingRatio = 0.55f, stiffness = 550f),
             ),
             exit = fadeOut(tween(240)) + scaleOut(targetScale = 1.08f, animationSpec = tween(240)),
         ) {
-            val accentColor = if (bannerText.contains("NORMAL")) ArcadeGreen else ArcadeGold
+            val accentColor = if (lastNonEmptyText.contains("NORMAL")) ArcadeGreen else ArcadeGold
             Box(
                 modifier = Modifier
                     .alpha(0.88f)
@@ -690,7 +696,7 @@ private fun CenterEffectPopup(
                     .padding(horizontal = 18.dp, vertical = 8.dp),
             ) {
                 PixelShadowText(
-                    text = bannerText,
+                    text = lastNonEmptyText,
                     fontFamily = pixelFont,
                     fontSize = 28.sp,
                     color = accentColor,
