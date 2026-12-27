@@ -112,20 +112,44 @@ class FlappyGameEngineTest {
     }
 
     @Test
-    fun speedBuffTriggersEveryTenPipesAndCapsAtOnePointFiveX() {
+    fun speedBuffTriggersEveryTenPipesAndCapsAtTwoX() {
         val engine = FlappyGameEngine(random = Random(42))
         engine.startGame(withInitialFlap = false)
         assertEquals(1.0f, engine.speedMultiplier, 0.001f)
 
         autopilotToScore(engine, 10)
         assertEquals(10, engine.score)
-        assertEquals(1.1f, engine.speedMultiplier, 0.001f)
+        assertEquals(1.2f, engine.speedMultiplier, 0.001f)
         assertEquals(GameModifier.NONE, engine.activeModifier)
 
-        // Reach 60 pipes -> speed must be capped cleanly at 1.5x
+        // Reach 60 pipes -> speed must be capped cleanly at 2.0x
         autopilotToScore(engine, 60)
         assertEquals(60, engine.score)
-        assertEquals(1.5f, engine.speedMultiplier, 0.001f)
+        assertEquals(2.0f, engine.speedMultiplier, 0.001f)
+    }
+
+    @Test
+    fun hintsStartAtThreePerRunAndReopenFreelyOnSameQuestion() {
+        val engine = FlappyGameEngine(random = Random(11))
+        engine.startGame(withInitialFlap = false)
+        assertEquals(3, engine.hintsRemaining)
+
+        // Fall into ground to open quiz
+        repeat(60) {
+            if (engine.phase == GamePhase.PLAYING) engine.update(0.05f)
+        }
+        assertEquals(GamePhase.QUIZ, engine.phase)
+        assertFalse(engine.isCurrentQuestionHintUnlocked)
+
+        // First open spends 1 hint
+        assertTrue(engine.useOrOpenHint())
+        assertEquals(2, engine.hintsRemaining)
+        assertTrue(engine.isCurrentQuestionHintUnlocked)
+
+        // Re-opening on the SAME question does NOT spend another hint
+        assertTrue(engine.useOrOpenHint())
+        assertTrue(engine.useOrOpenHint())
+        assertEquals(2, engine.hintsRemaining)
     }
 
     @Test

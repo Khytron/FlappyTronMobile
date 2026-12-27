@@ -150,11 +150,7 @@ private class PixelSpriteAtlas(
     val ground: ImageBitmap,
     val pipe: ImageBitmap,
     val birdFrames: List<ImageBitmap>,
-    val pauseButton: ImageBitmap,
-    val resumeButton: ImageBitmap,
-    val submitButton: ImageBitmap,
     val answerBox: ImageBitmap,
-    val volumeButtons: List<ImageBitmap>,
 )
 
 @Composable
@@ -174,16 +170,7 @@ private fun rememberPixelSpriteAtlas(): PixelSpriteAtlas {
                 load(R.drawable.bird_02),
                 load(R.drawable.bird_03),
             ),
-            pauseButton = load(R.drawable.btn_pause),
-            resumeButton = load(R.drawable.btn_resume),
-            submitButton = load(R.drawable.btn_submit),
             answerBox = load(R.drawable.answer_box),
-            volumeButtons = listOf(
-                load(R.drawable.btn_volume_0),
-                load(R.drawable.btn_volume_1),
-                load(R.drawable.btn_volume_2),
-                load(R.drawable.btn_volume_3),
-            ),
         )
     }
 }
@@ -213,6 +200,9 @@ fun FlappyTronScreen(
     var observedPendingModifier by remember { mutableStateOf(engine.pendingModifier) }
     var observedWarningActive by remember { mutableStateOf(engine.isWarningActive) }
     var observedBannerText by remember { mutableStateOf(engine.statusBannerText) }
+    var observedHintsRemaining by remember { mutableIntStateOf(engine.hintsRemaining) }
+    var observedHintUnlocked by remember { mutableStateOf(engine.isCurrentQuestionHintUnlocked) }
+    var showHintDialog by remember { mutableStateOf(false) }
     var quizInputText by remember { mutableStateOf("") }
 
     // Global Leaderboard & PB Upload modal states
@@ -239,6 +229,9 @@ fun FlappyTronScreen(
             observedPhase = engine.phase
             if (engine.phase == GamePhase.QUIZ) {
                 quizInputText = ""
+                showHintDialog = false
+            } else {
+                showHintDialog = false
             }
             if (engine.phase == GamePhase.PLAYING) {
                 hasUploadedCurrentPb = false
@@ -260,6 +253,12 @@ fun FlappyTronScreen(
         }
         if (observedBannerText != engine.statusBannerText) {
             observedBannerText = engine.statusBannerText
+        }
+        if (observedHintsRemaining != engine.hintsRemaining) {
+            observedHintsRemaining = engine.hintsRemaining
+        }
+        if (observedHintUnlocked != engine.isCurrentQuestionHintUnlocked) {
+            observedHintUnlocked = engine.isCurrentQuestionHintUnlocked
         }
     }
 
@@ -351,7 +350,6 @@ fun FlappyTronScreen(
             speedMultiplier = observedSpeedMultiplier,
             activeModifier = observedModifier,
             volumeStateIndex = volumeStateIndex,
-            sprites = sprites,
             pixelFont = pixelFont,
             onExitClick = onExitApp,
             onLeaderboardClick = {
@@ -379,7 +377,6 @@ fun FlappyTronScreen(
                 PausedOverlay(
                     score = observedScore,
                     highScore = observedHighScore,
-                    sprites = sprites,
                     pixelFont = pixelFont,
                     onResumeClick = {
                         engine.resumeGame()
@@ -394,14 +391,32 @@ fun FlappyTronScreen(
                     QuizOverlay(
                         questionText = question.prompt,
                         answerText = quizInputText,
+                        hintsRemaining = observedHintsRemaining,
+                        isHintUnlocked = observedHintUnlocked,
                         onAnswerChange = { quizInputText = it },
+                        onHintClick = {
+                            if (engine.useOrOpenHint()) {
+                                syncObservedState()
+                                showHintDialog = true
+                            }
+                        },
                         onSubmit = {
+                            showHintDialog = false
                             engine.submitQuizAnswer(quizInputText)
                             syncObservedState()
                         },
                         sprites = sprites,
                         pixelFont = pixelFont,
                     )
+
+                    if (showHintDialog) {
+                        HintPopupOverlay(
+                            hintText = question.hint,
+                            hintsRemaining = observedHintsRemaining,
+                            pixelFont = pixelFont,
+                            onDismiss = { showHintDialog = false },
+                        )
+                    }
                 }
             }
 
@@ -779,7 +794,6 @@ private fun TopHudOverlay(
     speedMultiplier: Float,
     activeModifier: GameModifier,
     volumeStateIndex: Int,
-    sprites: PixelSpriteAtlas,
     pixelFont: FontFamily,
     onExitClick: () -> Unit,
     onLeaderboardClick: () -> Unit,
@@ -803,7 +817,7 @@ private fun TopHudOverlay(
     )
 
     Box(modifier = modifier) {
-        // Left column: Exit (in Menu) / Pause-Resume (in Game) -> Volume -> Trophy Leaderboard (in Menu)
+        // Left column: unified retro square buttons (Exit/Pause/Resume -> Volume -> Trophy)
         Column(
             modifier = Modifier.align(Alignment.TopStart),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -818,21 +832,15 @@ private fun TopHudOverlay(
                 }
 
                 GamePhase.PLAYING -> {
-                    PixelImageButton(
-                        bitmap = sprites.pauseButton,
-                        contentDescription = "Pause",
-                        width = 44.dp,
-                        height = 44.dp,
+                    PixelPauseIconButton(
+                        size = 44.dp,
                         onClick = onPauseClick,
                     )
                 }
 
                 GamePhase.PAUSED -> {
-                    PixelImageButton(
-                        bitmap = sprites.resumeButton,
-                        contentDescription = "Resume",
-                        width = 44.dp,
-                        height = 44.dp,
+                    PixelResumeIconButton(
+                        size = 44.dp,
                         onClick = onResumeClick,
                     )
                 }
@@ -840,11 +848,9 @@ private fun TopHudOverlay(
                 else -> Unit
             }
 
-            PixelImageButton(
-                bitmap = sprites.volumeButtons[volumeStateIndex.coerceIn(0, 3)],
-                contentDescription = "Volume",
-                width = 44.dp,
-                height = 44.dp,
+            PixelVolumeIconButton(
+                volumeStateIndex = volumeStateIndex,
+                size = 44.dp,
                 onClick = onVolumeClick,
             )
 
@@ -878,7 +884,7 @@ private fun TopHudOverlay(
 
             if (phase == GamePhase.PLAYING && speedMultiplier > 1.05f) {
                 val speedLabel = if (speedMultiplier >= FlappyGameEngine.MAX_SPEED_MULTIPLIER - 0.01f) {
-                    "SPD 1.5X MAX"
+                    "SPD 2.0X MAX"
                 } else {
                     String.format(Locale.US, "SPD %.1fX", speedMultiplier)
                 }
@@ -1000,7 +1006,6 @@ private fun StartMenuOverlay(
 private fun PausedOverlay(
     score: Int,
     highScore: Int,
-    sprites: PixelSpriteAtlas,
     pixelFont: FontFamily,
     onResumeClick: () -> Unit,
 ) {
@@ -1040,11 +1045,8 @@ private fun PausedOverlay(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            PixelImageButton(
-                bitmap = sprites.resumeButton,
-                contentDescription = "Resume game",
-                width = 68.dp,
-                height = 68.dp,
+            PixelResumeIconButton(
+                size = 68.dp,
                 onClick = onResumeClick,
             )
         }
@@ -1055,7 +1057,10 @@ private fun PausedOverlay(
 private fun QuizOverlay(
     questionText: String,
     answerText: String,
+    hintsRemaining: Int,
+    isHintUnlocked: Boolean,
     onAnswerChange: (String) -> Unit,
+    onHintClick: () -> Unit,
     onSubmit: () -> Unit,
     sprites: PixelSpriteAtlas,
     pixelFont: FontFamily,
@@ -1196,17 +1201,130 @@ private fun QuizOverlay(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                PixelImageButton(
-                    bitmap = sprites.submitButton,
-                    contentDescription = "Submit answer",
-                    width = 136.dp,
-                    height = 72.dp,
-                    onClick = {
-                        keyboardController?.hide()
-                        onSubmit()
-                    },
+                // Unified Hint + Submit buttons
+                val canOpenHint = isHintUnlocked || hintsRemaining > 0
+                val hintLabel = when {
+                    isHintUnlocked -> "VIEW HINT"
+                    hintsRemaining > 0 -> "HINT ($hintsRemaining)"
+                    else -> "NO HINTS"
+                }
+                val hintBg = when {
+                    isHintUnlocked -> ArcadePurple
+                    hintsRemaining > 0 -> ArcadeAmber
+                    else -> PanelBevelBottom
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RetroAccentButton(
+                        label = hintLabel,
+                        pixelFont = pixelFont,
+                        backgroundColor = hintBg,
+                        textColor = if (canOpenHint) Color.White else FlappyDarkText,
+                        onClick = {
+                            if (canOpenHint) {
+                                keyboardController?.hide()
+                                onHintClick()
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(56.dp),
+                    )
+                    RetroTextButton(
+                        label = "SUBMIT",
+                        pixelFont = pixelFont,
+                        width = 148.dp,
+                        height = 56.dp,
+                        fontSize = 24.sp,
+                        onClick = {
+                            keyboardController?.hide()
+                            onSubmit()
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HintPopupOverlay(
+    hintText: String,
+    hintsRemaining: Int,
+    pixelFont: FontFamily,
+    onDismiss: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xA6162E32))
+            .navigationBarsPadding(),
+        contentAlignment = Alignment.Center,
+    ) {
+        RetroPixelPanel(
+            modifier = Modifier
+                .padding(horizontal = 24.dp)
+                .widthIn(max = 380.dp)
+                .fillMaxWidth(),
+        ) {
+            Box(
+                modifier = Modifier
+                    .background(ArcadePurple, RoundedCornerShape(4.dp))
+                    .border(2.dp, PanelBorder, RoundedCornerShape(4.dp))
+                    .padding(horizontal = 16.dp, vertical = 5.dp),
+            ) {
+                Text(
+                    text = "CLUE / HINT",
+                    fontFamily = pixelFont,
+                    fontSize = 24.sp,
+                    color = Color.White,
                 )
             }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(PanelInset, RoundedCornerShape(6.dp))
+                    .border(2.dp, PanelBevelBottom, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = hintText,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    lineHeight = 22.sp,
+                    color = FlappyDarkText,
+                    textAlign = TextAlign.Center,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = "Re-open anytime on this question • $hintsRemaining hint${if (hintsRemaining == 1) "" else "s"} left this run",
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+                color = FlappyDarkText,
+                textAlign = TextAlign.Center,
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            RetroAccentButton(
+                label = "GOT IT",
+                pixelFont = pixelFont,
+                backgroundColor = ArcadeGreen,
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
@@ -1823,17 +1941,19 @@ private fun RetroAccentButton(
 }
 
 @Composable
-private fun PixelTrophyIconButton(
+private fun RetroSquareIconButton(
     size: Dp,
+    contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    iconDraw: DrawScope.() -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val buttonScale by animateFloatAsState(
         targetValue = if (isPressed) 0.92f else 1.0f,
         animationSpec = spring(dampingRatio = 0.6f, stiffness = 800f),
-        label = "trophyBtnPress",
+        label = "squareIconBtnPress",
     )
     val corner = if (size >= 60.dp) 10.dp else 8.dp
     val borderWidth = if (size >= 60.dp) 3.dp else 2.5.dp
@@ -1846,7 +1966,7 @@ private fun PixelTrophyIconButton(
             .size(size)
             .scale(buttonScale)
             .offset(y = if (isPressed) 2.dp else 0.dp)
-            .semantics { contentDescription = "Global Leaderboard" }
+            .semantics { this.contentDescription = contentDescription }
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -1875,28 +1995,120 @@ private fun PixelTrophyIconButton(
                     .background(ButtonBevelTan),
             )
 
-            // Crisp pixel-art golden trophy icon
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(iconPad),
-            ) {
-                val u = this.size.minDimension / 10f
-                val cup = ArcadeAmber
-                val shine = ArcadeGold
-                // Cup body
-                drawRect(cup, topLeft = Offset(2.2f * u, 1.0f * u), size = Size(5.6f * u, 4.2f * u))
-                drawRect(shine, topLeft = Offset(3.0f * u, 1.6f * u), size = Size(1.4f * u, 2.6f * u))
-                // Handles
-                drawRect(cup, topLeft = Offset(0.8f * u, 1.8f * u), size = Size(1.4f * u, 2.4f * u))
-                drawRect(cup, topLeft = Offset(7.8f * u, 1.8f * u), size = Size(1.4f * u, 2.4f * u))
-                // Taper + Stem
-                drawRect(cup, topLeft = Offset(3.4f * u, 5.2f * u), size = Size(3.2f * u, 1.2f * u))
-                drawRect(cup, topLeft = Offset(4.3f * u, 6.4f * u), size = Size(1.4f * u, 1.4f * u))
-                // Pedestal base
-                drawRect(PanelBorder, topLeft = Offset(2.4f * u, 7.8f * u), size = Size(5.2f * u, 1.4f * u))
+                onDraw = iconDraw,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PixelVolumeIconButton(
+    volumeStateIndex: Int,
+    size: Dp,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val level = volumeStateIndex.coerceIn(0, 3)
+    RetroSquareIconButton(
+        size = size,
+        contentDescription = "Volume",
+        onClick = onClick,
+        modifier = modifier,
+    ) {
+        val u = this.size.minDimension / 10f
+        val speakerColor = if (level == 0) ArcadeCoral else ArcadeGreen
+        // Speaker cone
+        drawRect(speakerColor, topLeft = Offset(0.8f * u, 3.6f * u), size = Size(2.0f * u, 2.8f * u))
+        drawRect(speakerColor, topLeft = Offset(2.8f * u, 2.5f * u), size = Size(1.3f * u, 5.0f * u))
+        drawRect(speakerColor, topLeft = Offset(4.1f * u, 1.4f * u), size = Size(1.3f * u, 7.2f * u))
+
+        if (level == 0) {
+            // Mute pixel X
+            drawRect(ArcadeCoral, topLeft = Offset(6.4f * u, 3.2f * u), size = Size(1.2f * u, 1.2f * u))
+            drawRect(ArcadeCoral, topLeft = Offset(8.4f * u, 3.2f * u), size = Size(1.2f * u, 1.2f * u))
+            drawRect(ArcadeCoral, topLeft = Offset(7.4f * u, 4.4f * u), size = Size(1.2f * u, 1.2f * u))
+            drawRect(ArcadeCoral, topLeft = Offset(6.4f * u, 5.6f * u), size = Size(1.2f * u, 1.2f * u))
+            drawRect(ArcadeCoral, topLeft = Offset(8.4f * u, 5.6f * u), size = Size(1.2f * u, 1.2f * u))
+        } else {
+            // Sound wave bars for Low (1), Medium (2), High (3)
+            if (level >= 1) {
+                drawRect(ArcadeGreen, topLeft = Offset(6.3f * u, 3.8f * u), size = Size(1.0f * u, 2.4f * u))
+            }
+            if (level >= 2) {
+                drawRect(ArcadeGreen, topLeft = Offset(7.7f * u, 2.7f * u), size = Size(1.0f * u, 4.6f * u))
+            }
+            if (level >= 3) {
+                drawRect(ArcadeGreen, topLeft = Offset(9.1f * u, 1.6f * u), size = Size(1.0f * u, 6.8f * u))
             }
         }
+    }
+}
+
+@Composable
+private fun PixelPauseIconButton(
+    size: Dp,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    RetroSquareIconButton(
+        size = size,
+        contentDescription = "Pause",
+        onClick = onClick,
+        modifier = modifier,
+    ) {
+        val u = this.size.minDimension / 10f
+        drawRect(ArcadeGreen, topLeft = Offset(2.0f * u, 1.4f * u), size = Size(2.2f * u, 7.2f * u))
+        drawRect(ArcadeGreen, topLeft = Offset(5.8f * u, 1.4f * u), size = Size(2.2f * u, 7.2f * u))
+    }
+}
+
+@Composable
+private fun PixelResumeIconButton(
+    size: Dp,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    RetroSquareIconButton(
+        size = size,
+        contentDescription = "Resume",
+        onClick = onClick,
+        modifier = modifier,
+    ) {
+        val u = this.size.minDimension / 10f
+        // Crisp stepped pixel play triangle
+        drawRect(ArcadeGreen, topLeft = Offset(2.0f * u, 1.2f * u), size = Size(1.6f * u, 7.6f * u))
+        drawRect(ArcadeGreen, topLeft = Offset(3.6f * u, 2.2f * u), size = Size(1.6f * u, 5.6f * u))
+        drawRect(ArcadeGreen, topLeft = Offset(5.2f * u, 3.2f * u), size = Size(1.6f * u, 3.6f * u))
+        drawRect(ArcadeGreen, topLeft = Offset(6.8f * u, 4.2f * u), size = Size(1.6f * u, 1.6f * u))
+    }
+}
+
+@Composable
+private fun PixelTrophyIconButton(
+    size: Dp,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    RetroSquareIconButton(
+        size = size,
+        contentDescription = "Global Leaderboard",
+        onClick = onClick,
+        modifier = modifier,
+    ) {
+        val u = this.size.minDimension / 10f
+        val cup = ArcadeAmber
+        val shine = ArcadeGold
+        drawRect(cup, topLeft = Offset(2.2f * u, 1.0f * u), size = Size(5.6f * u, 4.2f * u))
+        drawRect(shine, topLeft = Offset(3.0f * u, 1.6f * u), size = Size(1.4f * u, 2.6f * u))
+        drawRect(cup, topLeft = Offset(0.8f * u, 1.8f * u), size = Size(1.4f * u, 2.4f * u))
+        drawRect(cup, topLeft = Offset(7.8f * u, 1.8f * u), size = Size(1.4f * u, 2.4f * u))
+        drawRect(cup, topLeft = Offset(3.4f * u, 5.2f * u), size = Size(3.2f * u, 1.2f * u))
+        drawRect(cup, topLeft = Offset(4.3f * u, 6.4f * u), size = Size(1.4f * u, 1.4f * u))
+        drawRect(PanelBorder, topLeft = Offset(2.4f * u, 7.8f * u), size = Size(5.2f * u, 1.4f * u))
     }
 }
 
@@ -1906,69 +2118,21 @@ private fun PixelExitIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val buttonScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.92f else 1.0f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 800f),
-        label = "exitBtnPress",
-    )
-    val corner = if (size >= 60.dp) 10.dp else 8.dp
-    val borderWidth = if (size >= 60.dp) 3.dp else 2.5.dp
-    val bevelHeight = if (size >= 60.dp) 5.dp else 4.dp
-    val iconPad = if (size >= 60.dp) 16.dp else 10.dp
-    val shape = RoundedCornerShape(corner)
-
-    Box(
-        modifier = modifier
-            .size(size)
-            .scale(buttonScale)
-            .offset(y = if (isPressed) 2.dp else 0.dp)
-            .semantics { contentDescription = "Exit" }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            ),
+    RetroSquareIconButton(
+        size = size,
+        contentDescription = "Exit",
+        onClick = onClick,
+        modifier = modifier,
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(shape)
-                .background(ButtonWhiteBottom, shape)
-                .border(borderWidth, PanelBorder, shape),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(size * 0.48f)
-                    .background(ButtonWhiteTop),
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(bevelHeight)
-                    .align(Alignment.BottomCenter)
-                    .background(ButtonBevelTan),
-            )
-
-            Canvas(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(iconPad),
-            ) {
-                val u = this.size.minDimension / 10f
-                val iconColor = ArcadeCoral
-                drawRect(iconColor, topLeft = Offset(1f * u, 1f * u), size = Size(4.5f * u, 1.4f * u))
-                drawRect(iconColor, topLeft = Offset(1f * u, 1f * u), size = Size(1.4f * u, 8f * u))
-                drawRect(iconColor, topLeft = Offset(1f * u, 7.6f * u), size = Size(4.5f * u, 1.4f * u))
-                drawRect(iconColor, topLeft = Offset(4.2f * u, 4.3f * u), size = Size(4.0f * u, 1.4f * u))
-                drawRect(iconColor, topLeft = Offset(6.4f * u, 2.5f * u), size = Size(1.3f * u, 1.8f * u))
-                drawRect(iconColor, topLeft = Offset(7.7f * u, 3.6f * u), size = Size(1.3f * u, 2.8f * u))
-                drawRect(iconColor, topLeft = Offset(6.4f * u, 5.7f * u), size = Size(1.3f * u, 1.8f * u))
-            }
-        }
+        val u = this.size.minDimension / 10f
+        val iconColor = ArcadeCoral
+        drawRect(iconColor, topLeft = Offset(1f * u, 1f * u), size = Size(4.5f * u, 1.4f * u))
+        drawRect(iconColor, topLeft = Offset(1f * u, 1f * u), size = Size(1.4f * u, 8f * u))
+        drawRect(iconColor, topLeft = Offset(1f * u, 7.6f * u), size = Size(4.5f * u, 1.4f * u))
+        drawRect(iconColor, topLeft = Offset(4.2f * u, 4.3f * u), size = Size(4.0f * u, 1.4f * u))
+        drawRect(iconColor, topLeft = Offset(6.4f * u, 2.5f * u), size = Size(1.3f * u, 1.8f * u))
+        drawRect(iconColor, topLeft = Offset(7.7f * u, 3.6f * u), size = Size(1.3f * u, 2.8f * u))
+        drawRect(iconColor, topLeft = Offset(6.4f * u, 5.7f * u), size = Size(1.3f * u, 1.8f * u))
     }
 }
 
@@ -1980,6 +2144,7 @@ private fun RetroTextButton(
     height: Dp,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    fontSize: TextUnit = 30.sp,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -2028,7 +2193,7 @@ private fun RetroTextButton(
             Text(
                 text = label,
                 fontFamily = pixelFont,
-                fontSize = 30.sp,
+                fontSize = fontSize,
                 color = ArcadeGreen,
                 textAlign = TextAlign.Center,
             )

@@ -50,6 +50,8 @@ data class PipePair(
     var timeMoved: Float = 0f,
     val randomSpeed: Float,
     val randomDir: Float,
+    val randomAmplitude: Float = 1.0f,
+    val phaseOffset: Float = 0f,
 ) {
     val halfGap: Float get() = gapClearance / 2f
     val topPipeBottomY: Float get() = y + halfGap
@@ -83,22 +85,22 @@ class FlappyGameEngine(
         const val TINY_BIRD_SCALE = 0.62f
         const val WING_FRAME_INTERVAL = 0.15f
 
-        // Pipes dimensions & balanced movement
+        // Pipes dimensions & lively random movement
         const val PIPE_WIDTH = 26f / 24f          // 1.0833 world units
         const val PIPE_SPRITE_HEIGHT = 160f / 24f // 6.6667 world units
         const val INITIAL_GAP_CLEARANCE = 2.3333f
         const val PIPE_SPAWN_MIN_Y = -1.0f
         const val PIPE_SPAWN_MAX_Y = 1.0f
-        const val MOVING_PIPE_AMPLITUDE = 0.85f
-        const val MOVING_PIPE_FREQUENCY = 1.8f
+        const val MOVING_PIPE_FREQUENCY = 2.1f
 
         // Progression rules
         const val PIPES_PER_SPEED_BUFF = 10
-        const val SPEED_MULTIPLIER_STEP = 0.1f
-        const val MAX_SPEED_MULTIPLIER = 1.5f
+        const val SPEED_MULTIPLIER_STEP = 0.2f
+        const val MAX_SPEED_MULTIPLIER = 2.0f
         const val PIPES_PER_MODIFIER = 15
         const val MODIFIER_MIN_DURATION_PIPES = 5
         const val MODIFIER_MAX_DURATION_PIPES = 10
+        const val MAX_HINTS_PER_RUN = 3
 
         // Revive & UI timings
         const val IMMUNE_DURATION = 0.6f
@@ -148,14 +150,14 @@ class FlappyGameEngine(
     var isNewHighScore: Boolean = false
         private set
 
-    // Speed progression (base speed buff capped at 1.5x; Turbo Rush adds a brief playable burst)
+    // Speed progression (base speed buff capped at 2.0x; Turbo Rush adds a brief burst)
     var speedMultiplier: Float = 1.0f
         private set
     val basePipeSpeed: Float
         get() = if (worldWidth >= 10f) 5.0f else 3.8f
     val effectiveSpeedMultiplier: Float
         get() = if (activeModifier == GameModifier.TURBO_RUSH) {
-            min(1.75f, speedMultiplier + 0.28f)
+            min(2.25f, speedMultiplier + 0.25f)
         } else {
             speedMultiplier
         }
@@ -203,8 +205,12 @@ class FlappyGameEngine(
     var groundScrollOffset: Float = 0f
         private set
 
-    // Quiz & Countdown state
+    // Quiz, Hints & Countdown state
     var currentQuestion: QuizQuestion? = null
+        private set
+    var hintsRemaining: Int = MAX_HINTS_PER_RUN
+        private set
+    var isCurrentQuestionHintUnlocked: Boolean = false
         private set
     var lastRevealedAnswer: String = ""
         private set
@@ -277,6 +283,8 @@ class FlappyGameEngine(
         birdVelocityY = 0f
         score = 0
         isNewHighScore = false
+        hintsRemaining = MAX_HINTS_PER_RUN
+        isCurrentQuestionHintUnlocked = false
         immune = false
         immuneTimer = 0f
         lastRevealedAnswer = ""
@@ -343,6 +351,19 @@ class FlappyGameEngine(
         if (phase == GamePhase.PAUSED) {
             phase = GamePhase.PLAYING
         }
+    }
+
+    /**
+     * Opens the hint for the current quiz question. Spends 1 hint only the first time
+     * it is opened for a given question; re-opening on the same question is free.
+     */
+    fun useOrOpenHint(): Boolean {
+        if (phase != GamePhase.QUIZ || currentQuestion == null) return false
+        if (isCurrentQuestionHintUnlocked) return true
+        if (hintsRemaining <= 0) return false
+        hintsRemaining--
+        isCurrentQuestionHintUnlocked = true
+        return true
     }
 
     fun submitQuizAnswer(userAnswer: String): Boolean {
@@ -480,9 +501,9 @@ class FlappyGameEngine(
             if (activeModifier == GameModifier.MOVING_PIPES) {
                 pipe.timeMoved += dt
                 val rawY = pipe.initialY +
-                    sin(pipe.timeMoved * MOVING_PIPE_FREQUENCY * pipe.randomSpeed) *
-                    MOVING_PIPE_AMPLITUDE * pipe.randomDir
-                pipe.y = rawY.coerceIn(GROUND_TOP_Y + pipe.halfGap + 0.6f, 2.8f)
+                    sin(pipe.phaseOffset + pipe.timeMoved * MOVING_PIPE_FREQUENCY * pipe.randomSpeed) *
+                    pipe.randomAmplitude * pipe.randomDir
+                pipe.y = rawY.coerceIn(GROUND_TOP_Y + pipe.halfGap + 0.55f, 2.95f)
             }
 
             if (!pipe.scored && pipe.x <= birdX) {
@@ -542,26 +563,36 @@ class FlappyGameEngine(
         val spawnX = (worldWidth / 2f) + PIPE_WIDTH * 1.2f
 
         val (minY, maxY, gap) = when (activeModifier) {
-            GameModifier.MOVING_PIPES -> Triple(-0.8f, 0.8f, INITIAL_GAP_CLEARANCE + 0.18f)
-            GameModifier.TURBO_RUSH -> Triple(-0.85f, 0.85f, INITIAL_GAP_CLEARANCE + 0.20f)
+            GameModifier.MOVING_PIPES -> Triple(-1.05f, 1.05f, INITIAL_GAP_CLEARANCE + 0.22f)
+            GameModifier.TURBO_RUSH -> Triple(-0.85f, 0.85f, INITIAL_GAP_CLEARANCE + 0.22f)
             GameModifier.CLASSIC_TIGHT -> Triple(-1.45f, 1.45f, INITIAL_GAP_CLEARANCE - 0.22f)
             else -> Triple(PIPE_SPAWN_MIN_Y, PIPE_SPAWN_MAX_Y, INITIAL_GAP_CLEARANCE)
         }
 
         val randomY = minY + random.nextFloat() * (maxY - minY)
-        val randomSpeed = 0.45f + random.nextFloat() * 0.40f
+        val randomSpeed = 0.65f + random.nextFloat() * 0.90f
         val randomDir = if (random.nextBoolean()) 1f else -1f
+        val randomAmplitude = 0.75f + random.nextFloat() * 0.80f
+        val phaseOffset = random.nextFloat() * (2f * kotlin.math.PI.toFloat())
+        val startY = if (activeModifier == GameModifier.MOVING_PIPES) {
+            (randomY + sin(phaseOffset) * randomAmplitude * randomDir)
+                .coerceIn(GROUND_TOP_Y + gap / 2f + 0.55f, 2.95f)
+        } else {
+            randomY
+        }
 
         _pipes.add(
             PipePair(
                 id = nextPipeId++,
                 x = spawnX,
                 initialY = randomY,
-                y = randomY,
+                y = startY,
                 gapClearance = gap,
                 scored = false,
                 randomSpeed = randomSpeed,
                 randomDir = randomDir,
+                randomAmplitude = randomAmplitude,
+                phaseOffset = phaseOffset,
             )
         )
     }
@@ -635,6 +666,7 @@ class FlappyGameEngine(
     private fun triggerCollision() {
         onEvent(GameEvent.Hit)
         currentQuestion = QuizRepository.nextQuestion(currentQuestion, random)
+        isCurrentQuestionHintUnlocked = false
         phase = GamePhase.QUIZ
     }
 

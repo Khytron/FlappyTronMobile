@@ -10,9 +10,23 @@ import kotlin.random.Random
 class QuizRepositoryTest {
 
     @Test
-    fun hasOneHundredScienceQuestions() {
-        assertEquals(100, QuizRepository.questions.size)
-        assertTrue(QuizRepository.questions.all { it.prompt.isNotBlank() && it.acceptedAnswers.isNotEmpty() })
+    fun hasTwoHundredScienceQuestionsWithNonSpoilerHints() {
+        assertEquals(200, QuizRepository.questions.size)
+        for (q in QuizRepository.questions) {
+            assertTrue("Blank prompt", q.prompt.isNotBlank())
+            assertTrue("No accepted answers for ${q.prompt}", q.acceptedAnswers.isNotEmpty())
+            assertTrue("Blank hint for ${q.prompt}", q.hint.isNotBlank())
+
+            // Verify hint does not directly contain the primary answer as a standalone word
+            val primary = q.primaryAnswer.trim()
+            if (primary.length >= 3) {
+                val pattern = Regex("\\b${Regex.escape(primary)}\\b", RegexOption.IGNORE_CASE)
+                assertFalse(
+                    "Hint for '${q.prompt}' directly contains primary answer '$primary': ${q.hint}",
+                    pattern.containsMatchIn(q.hint),
+                )
+            }
+        }
     }
 
     @Test
