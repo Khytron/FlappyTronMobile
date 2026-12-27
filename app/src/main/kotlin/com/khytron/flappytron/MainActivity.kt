@@ -124,11 +124,13 @@ class MainActivity : ComponentActivity() {
     private fun handleGameEvent(event: GameEvent) {
         when (event) {
             GameEvent.Flap -> soundController.playFlap()
-            GameEvent.Score -> soundController.playPoint()
+            GameEvent.Score -> Unit // Score ding removed per user request
             GameEvent.Hit -> soundController.playHit()
             GameEvent.Death -> soundController.playDeath()
+            GameEvent.QuizCorrect -> soundController.playQuizCorrect()
             GameEvent.Swoosh -> soundController.playSwoosh()
             GameEvent.Warning -> soundController.playWarning()
+            is GameEvent.BiomeChanged -> soundController.setBiome(event.biomeIndex)
             is GameEvent.HighScoreUpdated -> preferences.highScore = event.highScore
         }
     }

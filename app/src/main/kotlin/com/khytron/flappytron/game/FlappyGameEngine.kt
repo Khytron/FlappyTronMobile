@@ -44,8 +44,10 @@ sealed interface GameEvent {
     data object Score : GameEvent
     data object Hit : GameEvent
     data object Death : GameEvent
+    data object QuizCorrect : GameEvent
     data object Swoosh : GameEvent
     data object Warning : GameEvent
+    data class BiomeChanged(val biomeIndex: Int) : GameEvent
     data class HighScoreUpdated(val highScore: Int) : GameEvent
 }
 
@@ -203,6 +205,7 @@ class FlappyGameEngine(
     // Smooth visual biome progression (clamps permanently at MAX_BIOME_INDEX = 25 at pipe 1000+)
     var visualBiomePosition: Float = 0f
         private set
+    private var lastNotifiedBiomeIndex: Int = 0
     val targetBiomePosition: Float
         get() {
             val completedBiomes = pipesCleared / PIPES_PER_BIOME
@@ -395,6 +398,7 @@ class FlappyGameEngine(
         score = 0
         pipesCleared = 0
         visualBiomePosition = 0f
+        notifyBiomeIfChanged(0)
         isNewHighScore = false
         runQuestionDeck.clear()
         hintsRemaining = MAX_HINTS_PER_RUN
@@ -436,6 +440,7 @@ class FlappyGameEngine(
         score = 0
         pipesCleared = 0
         visualBiomePosition = 0f
+        notifyBiomeIfChanged(0)
         isNewHighScore = false
         runQuestionDeck.clear()
         hintsRemaining = MAX_HINTS_PER_RUN
@@ -487,6 +492,7 @@ class FlappyGameEngine(
         val question = currentQuestion ?: return false
         val isCorrect = QuizRepository.isAnswerCorrect(userAnswer, question)
         if (isCorrect) {
+            onEvent(GameEvent.QuizCorrect)
             countdownRemainingSeconds = COUNTDOWN_TOTAL_SECONDS
             phase = GamePhase.COUNTDOWN
         } else {
@@ -577,6 +583,13 @@ class FlappyGameEngine(
         }
     }
 
+    private fun notifyBiomeIfChanged(biomeIndex: Int) {
+        if (biomeIndex != lastNotifiedBiomeIndex) {
+            lastNotifiedBiomeIndex = biomeIndex
+            onEvent(GameEvent.BiomeChanged(biomeIndex))
+        }
+    }
+
     private fun updateBiomeTransition(dt: Float) {
         val target = targetBiomePosition
         if (abs(target - visualBiomePosition) > 0.0005f) {
@@ -584,6 +597,7 @@ class FlappyGameEngine(
         } else {
             visualBiomePosition = target
         }
+        notifyBiomeIfChanged(currentBiomeIndex)
     }
 
     private fun updateModifierWarning(dt: Float) {

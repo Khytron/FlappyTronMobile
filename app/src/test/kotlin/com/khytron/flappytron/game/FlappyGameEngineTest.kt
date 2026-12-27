@@ -95,6 +95,7 @@ class FlappyGameEngineTest {
 
         val answer = engine.currentQuestion!!.primaryAnswer
         assertTrue(engine.submitQuizAnswer(answer))
+        assertTrue(events.contains(GameEvent.QuizCorrect))
         assertEquals(GamePhase.COUNTDOWN, engine.phase)
         assertEquals(3, engine.countdownDigit)
 
@@ -390,5 +391,31 @@ class FlappyGameEngineTest {
         }
 
         assertEquals(customPool.map { it.prompt }.toSet(), seen)
+    }
+
+    @Test
+    fun biomeChangeEmitsBiomeChangedEventForMusicTransition() {
+        val events = mutableListOf<GameEvent>()
+        val engine = FlappyGameEngine(random = Random(31)) { events += it }
+        engine.startGame(withInitialFlap = false)
+
+        autopilotToPipes(engine, 45, maxSteps = 20000)
+        // Step a few ticks so visualBiomePosition finishes easing across 1.0
+        repeat(60) {
+            if (engine.phase == GamePhase.PLAYING) {
+                val targetY = engine.pipes.firstOrNull { !it.scored }?.y ?: 0f
+                if (engine.birdY < targetY - 0.12f && engine.birdVelocityY < 0.6f) engine.flap()
+                engine.update(0.025f)
+            }
+        }
+
+        assertTrue(
+            "Expected BiomeChanged(1) event, saw: ${events.filterIsInstance<GameEvent.BiomeChanged>()}",
+            events.contains(GameEvent.BiomeChanged(1)),
+        )
+
+        events.clear()
+        engine.returnToMenu()
+        assertTrue(events.contains(GameEvent.BiomeChanged(0)))
     }
 }
