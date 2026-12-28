@@ -199,6 +199,8 @@ class FlappyGameView(
     private var groundCrackTimer = 0f
     private var groundCrackWorldX = 0f
     private var modeFlapPulseTimer = 0f
+    private var moonFlapWorldX = 0f
+    private var moonFlapWorldY = 0f
     private val echoX = FloatArray(4)
     private val echoY = FloatArray(4)
     private val echoTilt = FloatArray(4)
@@ -500,38 +502,11 @@ class FlappyGameView(
                     rightPx = rightPx.toFloat(),
                     bottomPipeTopPx = bottomTopPx.toFloat(),
                     topPipeBottomPx = topBottomPx.toFloat(),
+                    groundTopPx = groundTopScreenY,
                     pipeAlpha = pipeAlpha,
                     clock = clock,
                     isHardMode = engine.hardMode,
                 )
-            }
-        }
-
-        // STAIRCASE: translucent cobalt-blue horizontal blueprint step guides between consecutive pipes
-        if (engine.activeModifier == GameModifier.STAIRCASE && pipes.size >= 2) {
-            solidPaint.color = 0x553B82F6
-            for (i in 0 until pipes.lastIndex) {
-                val p1 = pipes[i]
-                val p2 = pipes[i + 1]
-                val x1 = centerX + p1.x * ppu + pipePixelW * 0.5f
-                val x2 = centerX + p2.x * ppu - pipePixelW * 0.5f
-                if (x2 <= x1) continue
-                val yMid = centerY - p1.y * ppu
-                var dx = x1 + 6f
-                while (dx < x2 - 8f) {
-                    val segEnd = (dx + 12f).coerceAtMost(x2 - 4f)
-                    canvas.drawRect(dx, yMid - 2f, segEnd, yMid + 2f, solidPaint)
-                    dx += 22f
-                }
-                val yNext = centerY - p2.y * ppu
-                val stepTop = if (yMid < yNext) yMid else yNext
-                val stepBot = if (yMid < yNext) yNext else yMid
-                var dy = stepTop
-                while (dy < stepBot - 4f) {
-                    val segEnd = (dy + 8f).coerceAtMost(stepBot)
-                    canvas.drawRect(x2 - 4f, dy, x2, segEnd, solidPaint)
-                    dy += 14f
-                }
             }
         }
         canvas.restore()
@@ -737,6 +712,7 @@ class FlappyGameView(
         rightPx: Float,
         bottomPipeTopPx: Float,
         topPipeBottomPx: Float,
+        groundTopPx: Float,
         pipeAlpha: Int,
         clock: Float,
         isHardMode: Boolean,
@@ -790,6 +766,34 @@ class FlappyGameView(
                     canvas.drawRect(leftPx - 1f, topPipeBottomPx - 4f, rightPx + 1f, topPipeBottomPx + 1f, solidPaint)
                     canvas.drawRect(leftPx - 1f, bottomPipeTopPx - 1f, rightPx + 1f, bottomPipeTopPx + 4f, solidPaint)
                 }
+            }
+
+            GameModifier.STAIRCASE -> {
+                // Crisp cobalt-blue inner opening trim bars + clean 3-step pixel stair emblem on the pipe body
+                solidPaint.color = (0xA5 shl 24) or 0x3B82F6
+                canvas.drawRect(leftPx - 1f, topPipeBottomPx - 3f, rightPx + 1f, topPipeBottomPx + 1f, solidPaint)
+                canvas.drawRect(leftPx - 1f, bottomPipeTopPx - 1f, rightPx + 1f, bottomPipeTopPx + 3f, solidPaint)
+
+                val stepW = 9f
+                val totalW = stepW * 3f
+                val emblemX = midX - totalW * 0.5f
+                val baseY = if (groundTopPx - bottomPipeTopPx >= 64f) {
+                    bottomPipeTopPx + 56f
+                } else {
+                    topPipeBottomPx - 24f
+                }
+                val h1 = 8f
+                val h2 = 16f
+                val h3 = 24f
+                solidPaint.color = (0xCF shl 24) or 0x2563EB
+                canvas.drawRect(emblemX, baseY - h1, emblemX + stepW, baseY, solidPaint)
+                canvas.drawRect(emblemX + stepW, baseY - h2, emblemX + stepW * 2f, baseY, solidPaint)
+                canvas.drawRect(emblemX + stepW * 2f, baseY - h3, emblemX + totalW, baseY, solidPaint)
+                // Bright sky-blue step-top highlights
+                solidPaint.color = (0xE8 shl 24) or 0xBFDBFE
+                canvas.drawRect(emblemX, baseY - h1, emblemX + stepW, baseY - h1 + 3f, solidPaint)
+                canvas.drawRect(emblemX + stepW, baseY - h2, emblemX + stepW * 2f, baseY - h2 + 3f, solidPaint)
+                canvas.drawRect(emblemX + stepW * 2f, baseY - h3, emblemX + totalW, baseY - h3 + 3f, solidPaint)
             }
 
             else -> Unit
@@ -941,20 +945,77 @@ class FlappyGameView(
             }
 
             GameModifier.STRONG_GRAVITY -> {
-                // Subtle 2 tiny crimson pressure lines just beneath the bird when falling fast
-                if (engine.birdVelocityY < -1.5f) {
-                    val fallFactor = ((-engine.birdVelocityY - 1.5f) / 6f).coerceIn(0.2f, 1f)
-                    val a = (fallFactor * 185f).roundToInt().coerceIn(0, 255)
-                    val len = 10f + fallFactor * 12f
-                    solidPaint.color = (a shl 24) or 0xFF5A4E
-                    canvas.drawRect(cx - birdW * 0.24f, cy + birdH * 0.52f, cx - birdW * 0.24f + 3f, cy + birdH * 0.52f + len, solidPaint)
-                    canvas.drawRect(cx + birdW * 0.24f - 3f, cy + birdH * 0.52f, cx + birdW * 0.24f, cy + birdH * 0.52f + len, solidPaint)
+                // Heavy downward gravity-drag streaks + pulsing downward chevrons pulling the bird down
+                val fallFactor = if (engine.birdVelocityY < 0f) {
+                    (-engine.birdVelocityY / 6.5f).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+                val baseA = (135f + fallFactor * 95f).roundToInt().coerceIn(120, 235)
+                val dragSpan = birdH * (1.85f + fallFactor * 0.45f)
+
+                // 4 scrolling crimson/ember vertical streaks dragging downward off the bird
+                for (i in 0 until 4) {
+                    val p = (clock * 3.8f * speedMul + i * 0.27f) % 1f
+                    val sx = cx + (i - 1.5f) * (birdW * 0.28f)
+                    val sy = cy + birdH * 0.12f + p * dragSpan
+                    val segLen = 12f + (1f - p) * 14f + fallFactor * 6f
+                    val a = ((1f - p) * baseA).roundToInt().coerceIn(0, 235)
+                    val rgb = if (i % 2 == 0) 0xFF3B30 else 0xFF784F
+                    solidPaint.color = (a shl 24) or rgb
+                    canvas.drawRect(sx - 2f, sy, sx + 2f, sy + segLen, solidPaint)
+                }
+
+                // 2 crisp downward pixel chevrons cycling directly underneath the bird
+                for (j in 0 until 2) {
+                    val cp = (clock * 2.8f * speedMul + j * 0.5f) % 1f
+                    val cyOff = cy + birdH * 0.68f + cp * (birdH * 1.15f)
+                    val ca = ((1f - cp) * (175f + fallFactor * 65f)).roundToInt().coerceIn(0, 240)
+                    solidPaint.color = (ca shl 24) or 0xFF5A4E
+                    canvas.drawRect(cx - 10f, cyOff, cx - 5f, cyOff + 3f, solidPaint)
+                    canvas.drawRect(cx + 5f, cyOff, cx + 10f, cyOff + 3f, solidPaint)
+                    canvas.drawRect(cx - 6f, cyOff + 3f, cx - 2f, cyOff + 6f, solidPaint)
+                    canvas.drawRect(cx + 2f, cyOff + 3f, cx + 6f, cyOff + 6f, solidPaint)
+                    canvas.drawRect(cx - 3f, cyOff + 6f, cx + 3f, cyOff + 9f, solidPaint)
+                }
+            }
+
+            GameModifier.LOW_GRAVITY -> {
+                // Flap-triggered dreamy zero-G horizontal lunar ripple + rising stardust
+                if (modeFlapPulseTimer > 0f) {
+                    val t = 1f - (modeFlapPulseTimer / MOON_FLAP_PULSE_DURATION).coerceIn(0f, 1f)
+                    val ax = centerX + moonFlapWorldX * ppu
+                    val ay = centerY - moonFlapWorldY * ppu + birdH * 0.45f
+                    val rx = birdW * (0.38f + t * 0.82f)
+                    val ry = birdH * (0.14f + t * 0.22f)
+                    val outerA = ((1f - t) * 210f).roundToInt().coerceIn(0, 220)
+
+                    strokePaint.color = (outerA shl 24) or 0xD8CCFF
+                    strokePaint.strokeWidth = 3.5f * (1f - t * 0.35f)
+                    canvas.drawOval(ax - rx, ay - ry, ax + rx, ay + ry, strokePaint)
+
+                    val innerA = ((1f - t) * 115f).roundToInt().coerceIn(0, 140)
+                    strokePaint.color = (innerA shl 24) or 0xFFFFFF
+                    strokePaint.strokeWidth = 2f
+                    canvas.drawOval(ax - rx * 0.62f, ay - ry * 0.62f, ax + rx * 0.62f, ay + ry * 0.62f, strokePaint)
+
+                    // 5 tiny crisp pale-silver/lavender '+' pixel stars drifting outward & gently upward
+                    val starA = ((1f - t) * 225f).roundToInt().coerceIn(0, 230)
+                    for (i in 0 until 5) {
+                        val spread = (i - 2) * (birdW * 0.28f) * (0.45f + t * 0.85f)
+                        val lift = -t * (28f + (i % 2) * 14f) - (i % 3) * 4f
+                        val sx = ax + spread
+                        val sy = ay + lift
+                        val rgb = if (i % 2 == 0) 0xFFFFFF else 0xD8CCFF
+                        solidPaint.color = (starA shl 24) or rgb
+                        canvas.drawRect(sx - 4f, sy - 1.5f, sx + 4f, sy + 1.5f, solidPaint)
+                        canvas.drawRect(sx - 1.5f, sy - 4f, sx + 1.5f, sy + 4f, solidPaint)
+                    }
                 }
             }
 
             GameModifier.MOVING_PIPES,
             GameModifier.VARIABLE_SPACING,
-            GameModifier.LOW_GRAVITY,
             GameModifier.WIND_GUST,
             GameModifier.GHOST_PIPES,
             GameModifier.TIGHT_SQUEEZE,
@@ -1124,13 +1185,26 @@ class FlappyGameView(
             GameModifier.STAIRCASE -> {
                 val alpha = (((0.40f + 0.22f * sin(clock * 4.2f * speedMul)) * 255f).roundToInt() + hardBoost).coerceIn(55, 205)
                 drawLayeredBorderGlow(canvas, w, h, 0x3B82F6, alpha)
-                // Stepped pixel stair accents in top-left & bottom-right corners
-                solidPaint.color = (alpha shl 24) or 0x93C5FD
-                for (step in 0 until 3) {
-                    val s = step * 10f
-                    canvas.drawRect(12f + s, 12f + s, 26f + s, 18f + s, solidPaint)
-                    canvas.drawRect(w - 26f - s, h - 18f - s, w - 12f - s, h - 12f - s, solidPaint)
-                }
+                // Clean connected 3-step pixel stair silhouettes anchored to bottom-left & bottom-right corners
+                val stepW = 12f
+                val baseOff = 6f
+                solidPaint.color = (alpha shl 24) or 0x2563EB
+                // Bottom-left ascending inward
+                canvas.drawRect(baseOff, h - baseOff - 36f, baseOff + stepW, h - baseOff, solidPaint)
+                canvas.drawRect(baseOff + stepW, h - baseOff - 24f, baseOff + stepW * 2f, h - baseOff, solidPaint)
+                canvas.drawRect(baseOff + stepW * 2f, h - baseOff - 12f, baseOff + stepW * 3f, h - baseOff, solidPaint)
+                // Bottom-right ascending outward
+                canvas.drawRect(w - baseOff - stepW, h - baseOff - 36f, w - baseOff, h - baseOff, solidPaint)
+                canvas.drawRect(w - baseOff - stepW * 2f, h - baseOff - 24f, w - baseOff - stepW, h - baseOff, solidPaint)
+                canvas.drawRect(w - baseOff - stepW * 3f, h - baseOff - 12f, w - baseOff - stepW * 2f, h - baseOff, solidPaint)
+                // Subtle light-blue step cap highlights
+                solidPaint.color = (alpha shl 24) or 0xBFDBFE
+                canvas.drawRect(baseOff, h - baseOff - 36f, baseOff + stepW, h - baseOff - 33f, solidPaint)
+                canvas.drawRect(baseOff + stepW, h - baseOff - 24f, baseOff + stepW * 2f, h - baseOff - 21f, solidPaint)
+                canvas.drawRect(baseOff + stepW * 2f, h - baseOff - 12f, baseOff + stepW * 3f, h - baseOff - 9f, solidPaint)
+                canvas.drawRect(w - baseOff - stepW, h - baseOff - 36f, w - baseOff, h - baseOff - 33f, solidPaint)
+                canvas.drawRect(w - baseOff - stepW * 2f, h - baseOff - 24f, w - baseOff - stepW, h - baseOff - 21f, solidPaint)
+                canvas.drawRect(w - baseOff - stepW * 3f, h - baseOff - 12f, w - baseOff - stepW * 2f, h - baseOff - 9f, solidPaint)
             }
 
             GameModifier.PULSE_GAPS -> {
@@ -1360,6 +1434,11 @@ class FlappyGameView(
             when (engine.activeModifier) {
                 GameModifier.GIANT_BIRD -> modeFlapPulseTimer = GIANT_FLAP_PULSE_DURATION
                 GameModifier.HYPER_FLAP -> modeFlapPulseTimer = HYPER_FLAP_SPARK_DURATION
+                GameModifier.LOW_GRAVITY -> {
+                    modeFlapPulseTimer = MOON_FLAP_PULSE_DURATION
+                    moonFlapWorldX = engine.birdX
+                    moonFlapWorldY = engine.birdY
+                }
                 else -> Unit
             }
             for (i in 0 until 5) {
@@ -1456,6 +1535,9 @@ class FlappyGameView(
         }
         if (modeFlapPulseTimer > 0f) {
             modeFlapPulseTimer = (modeFlapPulseTimer - dt).coerceAtLeast(0f)
+            if (engine.activeModifier == GameModifier.LOW_GRAVITY && engine.phase == GamePhase.PLAYING) {
+                moonFlapWorldX -= engine.currentPipeSpeed * 0.45f * dt
+            }
         }
 
         if (engine.phase == GamePhase.PLAYING && engine.activeModifier == GameModifier.SLOW_MOTION) {
@@ -1532,5 +1614,6 @@ class FlappyGameView(
         private const val GROUND_CRACK_DURATION = 1.8f
         private const val GIANT_FLAP_PULSE_DURATION = 0.32f
         private const val HYPER_FLAP_SPARK_DURATION = 0.18f
+        private const val MOON_FLAP_PULSE_DURATION = 0.44f
     }
 }
