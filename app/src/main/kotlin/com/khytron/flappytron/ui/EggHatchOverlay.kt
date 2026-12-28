@@ -47,8 +47,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -82,6 +85,35 @@ private val EGG_PATTERN = arrayOf(
     "....######...",
 )
 
+// Jagged lightning-bolt crack polylines in 13x14 egg-grid coordinates
+private val CRACK_STAGE_1_MAIN = listOf(
+    8.7f to 2.0f, 7.6f to 3.2f, 8.1f to 4.1f, 6.8f to 5.1f, 7.2f to 5.8f,
+)
+private val CRACK_STAGE_1_BRANCH = listOf(
+    7.6f to 3.2f, 6.3f to 3.5f, 5.7f to 4.1f,
+)
+private val CRACK_STAGE_2_CENTER = listOf(
+    7.2f to 5.8f, 5.6f to 6.9f, 6.5f to 8.0f, 5.5f to 9.3f,
+)
+private val CRACK_STAGE_2_LEFT = listOf(
+    5.6f to 6.9f, 4.1f to 6.3f, 2.9f to 7.1f, 1.8f to 6.6f,
+)
+private val CRACK_STAGE_2_RIGHT = listOf(
+    8.1f to 4.1f, 9.6f to 4.9f, 10.8f to 4.5f,
+)
+private val CRACK_STAGE_3_RIGHT_SEAM = listOf(
+    7.2f to 5.8f, 8.8f to 6.4f, 10.1f to 5.8f, 11.4f to 6.6f, 12.1f to 6.3f,
+)
+private val CRACK_STAGE_3_LEFT_EDGE = listOf(
+    1.8f to 6.6f, 0.9f to 7.2f,
+)
+private val CRACK_STAGE_3_LOWER_R = listOf(
+    6.5f to 8.0f, 8.1f to 8.9f, 7.6f to 10.1f, 8.7f to 11.0f,
+)
+private val CRACK_STAGE_3_LOWER_L = listOf(
+    5.5f to 9.3f, 4.1f to 9.9f, 3.3f to 10.9f,
+)
+
 @Composable
 internal fun rememberSkinFrameBitmaps(skinId: String): List<ImageBitmap> {
     val context = LocalContext.current
@@ -94,6 +126,64 @@ internal fun rememberSkinFrameBitmaps(skinId: String): List<ImageBitmap> {
             BitmapFactory.decodeResource(context.resources, r3, opts).asImageBitmap(),
         )
     }
+}
+
+private fun DrawScope.drawCrackPolyline(
+    points: List<Pair<Float, Float>>,
+    ox: Float,
+    oy: Float,
+    px: Float,
+    darkColor: Color,
+    coreColor: Color?,
+    outerWidth: Float,
+    coreWidth: Float,
+    glowHaloColor: Color? = null,
+) {
+    if (points.size < 2) return
+    val path = Path().apply {
+        moveTo(ox + points[0].first * px, oy + points[0].second * px)
+        for (i in 1 until points.size) {
+            lineTo(ox + points[i].first * px, oy + points[i].second * px)
+        }
+    }
+    if (glowHaloColor != null) {
+        drawPath(
+            path = path,
+            color = glowHaloColor,
+            style = Stroke(width = outerWidth * 2.1f, cap = StrokeCap.Round, join = StrokeJoin.Miter),
+        )
+    }
+    drawPath(
+        path = path,
+        color = darkColor,
+        style = Stroke(width = outerWidth, cap = StrokeCap.Square, join = StrokeJoin.Miter),
+    )
+    if (coreColor != null) {
+        drawPath(
+            path = path,
+            color = coreColor,
+            style = Stroke(width = coreWidth, cap = StrokeCap.Round, join = StrokeJoin.Miter),
+        )
+    }
+}
+
+private fun DrawScope.drawCrackLightShaft(
+    originX: Float,
+    originY: Float,
+    angleDeg: Float,
+    length: Float,
+    spreadDeg: Float,
+    color: Color,
+) {
+    val a1 = (angleDeg - spreadDeg * 0.5f) * (PI / 180.0)
+    val a2 = (angleDeg + spreadDeg * 0.5f) * (PI / 180.0)
+    val path = Path().apply {
+        moveTo(originX, originY)
+        lineTo(originX + (cos(a1) * length).toFloat(), originY + (sin(a1) * length).toFloat())
+        lineTo(originX + (cos(a2) * length).toFloat(), originY + (sin(a2) * length).toFloat())
+        close()
+    }
+    drawPath(path, color = color)
 }
 
 internal fun DrawScope.drawPixelEgg(
@@ -110,15 +200,63 @@ internal fun DrawScope.drawPixelEgg(
     val ox = (size.width - cols * px) * 0.5f
     val oy = (size.height - rows * px) * 0.5f
     val outline = Color(0xFF2F241C)
+    val deepCrack = Color(0xFF1A1110)
 
+    // Piercing light shafts leaking OUT from behind/through the cracks on Stages 2..3!
+    if (crackStage >= 2 && splitOffsetPx <= 0f) {
+        val shaftAlpha = if (crackStage >= 3) 0.42f else 0.20f
+        val shaftLen = if (crackStage >= 3) px * 10.5f else px * 6.5f
+        val shafts = if (crackStage >= 3) {
+            listOf(
+                Triple(7.8f, 3.6f, -38f),
+                Triple(10.8f, 5.9f, -8f),
+                Triple(2.4f, 6.8f, 174f),
+                Triple(8.0f, 9.6f, 44f),
+                Triple(4.4f, 9.8f, 132f),
+            )
+        } else {
+            listOf(
+                Triple(7.8f, 3.6f, -38f),
+                Triple(3.0f, 6.9f, 172f),
+            )
+        }
+        for ((gx, gy, deg) in shafts) {
+            drawCrackLightShaft(
+                originX = ox + gx * px,
+                originY = oy + gy * px,
+                angleDeg = deg,
+                length = shaftLen,
+                spreadDeg = if (crackStage >= 3) 14f else 10f,
+                color = glowColor.copy(alpha = shaftAlpha),
+            )
+            if (crackStage >= 3) {
+                drawCrackLightShaft(
+                    originX = ox + gx * px,
+                    originY = oy + gy * px,
+                    angleDeg = deg,
+                    length = shaftLen * 0.72f,
+                    spreadDeg = 6f,
+                    color = Color.White.copy(alpha = 0.55f),
+                )
+            }
+        }
+    }
+
+    // Draw pixel egg body (with jagged zigzag fracture split when bursting open!)
     for (y in 0 until rows) {
         val row = EGG_PATTERN[y]
         for (x in 0 until cols) {
             val ch = row[x]
             if (ch == '.') continue
-            val isTopHalf = y < 7
+            val jaggedSeam = 6 + ((x * 5 + 2) % 3) - 1
+            val isTopHalf = y <= jaggedSeam
             val yShift = if (splitOffsetPx > 0f) {
-                if (isTopHalf) -splitOffsetPx else splitOffsetPx * 0.7f
+                if (isTopHalf) -splitOffsetPx else splitOffsetPx * 0.74f
+            } else {
+                0f
+            }
+            val xShift = if (splitOffsetPx > 0f) {
+                if (isTopHalf) -splitOffsetPx * 0.14f else splitOffsetPx * 0.12f
             } else {
                 0f
             }
@@ -137,46 +275,116 @@ internal fun DrawScope.drawPixelEgg(
             }
             drawRect(
                 color = color,
-                topLeft = Offset(ox + x * px, oy + y * px + yShift),
+                topLeft = Offset(ox + x * px + xShift, oy + y * px + yShift),
                 size = Size(px + 0.6f, px + 0.6f),
             )
         }
     }
 
-    // Progressive glowing fracture cracks matching crackStage 1..3
+    // Fine jagged lightning-bolt fractures with dark carved rim + glowing inner energy core!
     if (crackStage >= 1 && splitOffsetPx <= 0f) {
-        val cCol = if (crackStage >= 3) glowColor else outline
-        // Stage 1: upper-center zig-zag crack
-        drawRect(cCol, Offset(ox + 6f * px, oy + 2f * px), Size(px * 1.1f, px * 1.1f))
-        drawRect(cCol, Offset(ox + 7f * px, oy + 3f * px), Size(px * 1.1f, px * 1.1f))
-        drawRect(cCol, Offset(ox + 6f * px, oy + 4f * px), Size(px * 1.1f, px * 1.1f))
-    }
-    if (crackStage >= 2 && splitOffsetPx <= 0f) {
-        val cCol = glowColor
-        // Stage 2: deep branching cracks with leaking inner light!
-        drawRect(cCol, Offset(ox + 5f * px, oy + 5f * px), Size(px * 1.1f, px * 1.1f))
-        drawRect(cCol, Offset(ox + 6f * px, oy + 6f * px), Size(px * 1.1f, px * 1.1f))
-        drawRect(cCol, Offset(ox + 4f * px, oy + 6f * px), Size(px * 1.1f, px * 1.1f))
-        drawRect(cCol, Offset(ox + 7f * px, oy + 5f * px), Size(px * 1.1f, px * 1.1f))
-        drawRect(cCol, Offset(ox + 8f * px, oy + 6f * px), Size(px * 1.1f, px * 1.1f))
-        drawRect(Color.White.copy(alpha = 0.85f), Offset(ox + 6f * px, oy + 4.5f * px), Size(px * 0.9f, px * 0.9f))
-    }
-    if (crackStage >= 3 && splitOffsetPx <= 0f) {
-        // Stage 3: blazing egg-wide seam ready to burst!
-        for (x in 1..11) {
-            val yy = if (x % 2 == 0) 6.3f else 7.1f
-            drawRect(Color.White, Offset(ox + x * px, oy + yy * px), Size(px * 1.05f, px * 1.05f))
+        val stage1Core = when (crackStage) {
+            1 -> glowColor.copy(alpha = 0.45f)
+            2 -> glowColor
+            else -> Color.White
         }
-        drawRect(glowColor, Offset(ox + 5f * px, oy + 8f * px), Size(px * 1.2f, px * 1.2f))
-        drawRect(glowColor, Offset(ox + 7f * px, oy + 9f * px), Size(px * 1.2f, px * 1.2f))
-        drawRect(glowColor, Offset(ox + 8f * px, oy + 10f * px), Size(px * 1.1f, px * 1.1f))
+        val stage1Halo = if (crackStage >= 3) glowColor.copy(alpha = 0.45f) else null
+        drawCrackPolyline(
+            CRACK_STAGE_1_MAIN, ox, oy, px,
+            darkColor = deepCrack,
+            coreColor = stage1Core,
+            outerWidth = px * (if (crackStage >= 3) 0.50f else 0.38f),
+            coreWidth = px * (if (crackStage >= 3) 0.24f else 0.14f),
+            glowHaloColor = stage1Halo,
+        )
+        drawCrackPolyline(
+            CRACK_STAGE_1_BRANCH, ox, oy, px,
+            darkColor = deepCrack,
+            coreColor = if (crackStage >= 2) stage1Core else null,
+            outerWidth = px * 0.30f,
+            coreWidth = px * 0.12f,
+        )
+    }
+
+    if (crackStage >= 2 && splitOffsetPx <= 0f) {
+        val core2 = if (crackStage >= 3) Color.White else glowColor
+        val halo2 = glowColor.copy(alpha = if (crackStage >= 3) 0.48f else 0.24f)
+        drawCrackPolyline(
+            CRACK_STAGE_2_CENTER, ox, oy, px,
+            darkColor = deepCrack,
+            coreColor = core2,
+            outerWidth = px * (if (crackStage >= 3) 0.52f else 0.42f),
+            coreWidth = px * (if (crackStage >= 3) 0.26f else 0.18f),
+            glowHaloColor = halo2,
+        )
+        drawCrackPolyline(
+            CRACK_STAGE_2_LEFT, ox, oy, px,
+            darkColor = deepCrack,
+            coreColor = core2,
+            outerWidth = px * 0.40f,
+            coreWidth = px * (if (crackStage >= 3) 0.22f else 0.15f),
+            glowHaloColor = halo2,
+        )
+        drawCrackPolyline(
+            CRACK_STAGE_2_RIGHT, ox, oy, px,
+            darkColor = deepCrack,
+            coreColor = glowColor,
+            outerWidth = px * 0.34f,
+            coreWidth = px * 0.14f,
+        )
+    }
+
+    if (crackStage >= 3 && splitOffsetPx <= 0f) {
+        val halo3 = glowColor.copy(alpha = 0.55f)
+        drawCrackPolyline(
+            CRACK_STAGE_3_RIGHT_SEAM, ox, oy, px,
+            darkColor = deepCrack,
+            coreColor = Color.White,
+            outerWidth = px * 0.52f,
+            coreWidth = px * 0.26f,
+            glowHaloColor = halo3,
+        )
+        drawCrackPolyline(
+            CRACK_STAGE_3_LEFT_EDGE, ox, oy, px,
+            darkColor = deepCrack,
+            coreColor = Color.White,
+            outerWidth = px * 0.44f,
+            coreWidth = px * 0.22f,
+            glowHaloColor = halo3,
+        )
+        drawCrackPolyline(
+            CRACK_STAGE_3_LOWER_R, ox, oy, px,
+            darkColor = deepCrack,
+            coreColor = glowColor,
+            outerWidth = px * 0.38f,
+            coreWidth = px * 0.18f,
+            glowHaloColor = glowColor.copy(alpha = 0.35f),
+        )
+        drawCrackPolyline(
+            CRACK_STAGE_3_LOWER_L, ox, oy, px,
+            darkColor = deepCrack,
+            coreColor = glowColor,
+            outerWidth = px * 0.34f,
+            coreWidth = px * 0.16f,
+        )
+        // Bright molten core hotspot at the central fissure junction!
+        drawCircle(
+            color = glowColor.copy(alpha = 0.50f),
+            radius = px * 1.45f,
+            center = Offset(ox + 6.4f * px, oy + 6.2f * px),
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = 0.90f),
+            radius = px * 0.55f,
+            center = Offset(ox + 6.4f * px, oy + 6.2f * px),
+        )
     }
 }
 
 /**
  * Interactive Clash-of-Clans-style Egg Hatching animation!
- * 4 taps escalate cracks, wobble, glowing leaks, and shell chips before bursting into a
- * bright spotlight reveal of the newly unlocked bird skin flapping live.
+ * 4 taps escalate jagged lightning cracks, glowing light shafts, wobble, and flying shell chips
+ * before bursting into a bright spotlight reveal of the newly unlocked bird skin flapping live.
  */
 @Composable
 internal fun EggHatchOverlay(
@@ -200,11 +408,13 @@ internal fun EggHatchOverlay(
     var hatched by remember(skin.id) { mutableStateOf(false) }
     var bursting by remember(skin.id) { mutableStateOf(false) }
     var wingFrame by remember(skin.id) { mutableIntStateOf(0) }
+    var chipSeed by remember(skin.id) { mutableIntStateOf(0) }
 
     val dropScale = remember(skin.id) { Animatable(0.15f) }
     val wobbleDeg = remember(skin.id) { Animatable(0f) }
     val squashX = remember(skin.id) { Animatable(1f) }
     val squashY = remember(skin.id) { Animatable(1f) }
+    val chipProgress = remember(skin.id) { Animatable(1f) }
     val flashAlpha = remember(skin.id) { Animatable(0f) }
     val burstProgress = remember(skin.id) { Animatable(0f) }
     val revealScale = remember(skin.id) { Animatable(0.2f) }
@@ -250,10 +460,13 @@ internal fun EggHatchOverlay(
                 else -> 1.18f
             }
             onCrackSound(pitch)
+            chipSeed = nextTap
             scope.launch {
                 val strength = 10f + nextTap * 5f
                 squashX.snapTo(1.22f)
                 squashY.snapTo(0.80f)
+                chipProgress.snapTo(0f)
+                launch { chipProgress.animateTo(1f, tween(360)) }
                 launch { squashX.animateTo(1f, spring(dampingRatio = 0.35f, stiffness = 600f)) }
                 launch { squashY.animateTo(1f, spring(dampingRatio = 0.35f, stiffness = 600f)) }
                 wobbleDeg.animateTo(strength, tween(45))
@@ -266,7 +479,6 @@ internal fun EggHatchOverlay(
             bursting = true
             onCrackSound(1.30f)
             scope.launch {
-                // Quick intense jitter
                 repeat(4) { i ->
                     val s = if (i % 2 == 0) 16f else -16f
                     wobbleDeg.animateTo(s, tween(38))
@@ -296,7 +508,7 @@ internal fun EggHatchOverlay(
             .navigationBarsPadding(),
         contentAlignment = Alignment.Center,
     ) {
-        // Rotating dramatic spotlight sunbeams behind the egg/bird!
+        // Rotating dramatic spotlight sunbeams + flying shell chips + hatch starbursts!
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width * 0.5f, size.height * 0.46f)
             val rayLen = size.maxDimension * 0.9f
@@ -318,6 +530,31 @@ internal fun EggHatchOverlay(
                         close()
                     }
                     drawPath(path, color = (if (i % 2 == 0) accent else glow).copy(alpha = rayAlpha))
+                }
+            }
+
+            // Flying pixel eggshell chips bursting off each crack tap!
+            val cp = chipProgress.value
+            if (!hatched && cp in 0.005f..0.98f) {
+                val cAlpha = (1f - cp).coerceIn(0f, 1f)
+                val chipCount = 8
+                for (k in 0 until chipCount) {
+                    val ang = k * (2.0 * PI / chipCount) + chipSeed * 0.45
+                    val dist = 72f + cp * (145f + (k % 3) * 32f)
+                    val cx = center.x + (cos(ang) * dist).toFloat()
+                    val cy = center.y + (sin(ang) * dist).toFloat() + cp * cp * 115f
+                    val sz = (14f * (1f - cp * 0.35f))
+                    val c = if (k % 2 == 0) eggPrimary else eggSpot
+                    drawRect(
+                        color = Color(0xFF2F241C).copy(alpha = cAlpha),
+                        topLeft = Offset(cx - sz * 0.5f - 2f, cy - sz * 0.5f - 2f),
+                        size = Size(sz + 4f, sz + 4f),
+                    )
+                    drawRect(
+                        color = c.copy(alpha = cAlpha),
+                        topLeft = Offset(cx - sz * 0.5f, cy - sz * 0.5f),
+                        size = Size(sz, sz),
+                    )
                 }
             }
 

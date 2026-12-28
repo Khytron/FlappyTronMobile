@@ -10,40 +10,40 @@ internal object BirdSkinResources {
                 R.drawable.bird_skin_bluejay_02,
                 R.drawable.bird_skin_bluejay_03,
             )
-            "crimson_ninja" -> Triple(
-                R.drawable.bird_skin_crimson_ninja_01,
-                R.drawable.bird_skin_crimson_ninja_02,
-                R.drawable.bird_skin_crimson_ninja_03,
+            "emerald_falcon" -> Triple(
+                R.drawable.bird_skin_emerald_falcon_01,
+                R.drawable.bird_skin_emerald_falcon_02,
+                R.drawable.bird_skin_emerald_falcon_03,
             )
-            "cyber_tron" -> Triple(
-                R.drawable.bird_skin_cyber_tron_01,
-                R.drawable.bird_skin_cyber_tron_02,
-                R.drawable.bird_skin_cyber_tron_03,
+            "cyber_hawk" -> Triple(
+                R.drawable.bird_skin_cyber_hawk_01,
+                R.drawable.bird_skin_cyber_hawk_02,
+                R.drawable.bird_skin_cyber_hawk_03,
             )
-            "golden_king" -> Triple(
-                R.drawable.bird_skin_golden_king_01,
-                R.drawable.bird_skin_golden_king_02,
-                R.drawable.bird_skin_golden_king_03,
+            "royal_emperor" -> Triple(
+                R.drawable.bird_skin_royal_emperor_01,
+                R.drawable.bird_skin_royal_emperor_02,
+                R.drawable.bird_skin_royal_emperor_03,
             )
             "magma_phoenix" -> Triple(
                 R.drawable.bird_skin_magma_phoenix_01,
                 R.drawable.bird_skin_magma_phoenix_02,
                 R.drawable.bird_skin_magma_phoenix_03,
             )
-            "frost_valkyrie" -> Triple(
-                R.drawable.bird_skin_frost_valkyrie_01,
-                R.drawable.bird_skin_frost_valkyrie_02,
-                R.drawable.bird_skin_frost_valkyrie_03,
+            "frost_guardian" -> Triple(
+                R.drawable.bird_skin_frost_guardian_01,
+                R.drawable.bird_skin_frost_guardian_02,
+                R.drawable.bird_skin_frost_guardian_03,
             )
-            "void_reaper" -> Triple(
-                R.drawable.bird_skin_void_reaper_01,
-                R.drawable.bird_skin_void_reaper_02,
-                R.drawable.bird_skin_void_reaper_03,
+            "shadow_dragon" -> Triple(
+                R.drawable.bird_skin_shadow_dragon_01,
+                R.drawable.bird_skin_shadow_dragon_02,
+                R.drawable.bird_skin_shadow_dragon_03,
             )
-            "prismatic_god" -> Triple(
-                R.drawable.bird_skin_prismatic_god_01,
-                R.drawable.bird_skin_prismatic_god_02,
-                R.drawable.bird_skin_prismatic_god_03,
+            "celestial_sovereign" -> Triple(
+                R.drawable.bird_skin_celestial_sovereign_01,
+                R.drawable.bird_skin_celestial_sovereign_02,
+                R.drawable.bird_skin_celestial_sovereign_03,
             )
             else -> Triple(
                 R.drawable.bird_01,

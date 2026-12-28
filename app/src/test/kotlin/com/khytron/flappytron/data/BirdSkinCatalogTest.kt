@@ -12,7 +12,7 @@ class BirdSkinCatalogTest {
         val milestones = BirdSkinCatalog.allSkins.map { it.requiredPb }
         assertEquals(listOf(0, 20, 50, 100, 150, 200, 300, 500, 1000), milestones)
         assertEquals("classic", BirdSkinCatalog.allSkins.first().id)
-        assertEquals("prismatic_god", BirdSkinCatalog.allSkins.last().id)
+        assertEquals("celestial_sovereign", BirdSkinCatalog.allSkins.last().id)
         assertTrue(BirdSkinCatalog.allSkins.last().hasPrismaticTrail)
         assertEquals(SkinRarity.ASCENDED, BirdSkinCatalog.allSkins.last().rarity)
     }
@@ -34,7 +34,7 @@ class BirdSkinCatalogTest {
             bestPb = 100,
             hatchedSkinIds = setOf("classic", "bluejay"),
         )
-        assertEquals(listOf("crimson_ninja", "cyber_tron"), pendingAt100.map { it.id })
+        assertEquals(listOf("emerald_falcon", "cyber_hawk"), pendingAt100.map { it.id })
 
         assertTrue(
             BirdSkinCatalog.pendingEggsToHatch(
