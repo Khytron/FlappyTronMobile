@@ -76,8 +76,8 @@ data class PipePair(
  * Pure Kotlin game engine for FlappyTron:
  * - Zero per-frame allocations inside update()
  * - Speed increments by +0.1x every 10 pipes up to 1.7x cap (1.1 -> 1.2 -> ... -> 1.7)
- * - 26 bespoke biomes progressing every 40 pipes up to pipe 1000 (smooth 10-pipe transitions
- *   30->40, 70->80, ..., 990->1000, locking permanently onto Ascended Prismatic Infinity at 1000+!)
+ * - 26 bespoke biomes progressing every 30 pipes up to pipe 750 (smooth 10-pipe transitions
+ *   20->30, 50->60, ..., 740->750, locking permanently onto Ascended Prismatic Infinity at 750+!)
  * - 15 sensible, fun, fair random game modes every 15 pipes (lasts 5..10 pipes) with 1.1s warning
  * - Car-like braking & acceleration momentum on Moving Pipes
  * - 3 reusable-per-question quiz hints per run across 400 science & CS questions
@@ -118,9 +118,9 @@ class FlappyGameEngine(
         const val MODIFIER_MIN_DURATION_PIPES = 5
         const val MODIFIER_MAX_DURATION_PIPES = 10
 
-        // 26 bespoke biomes: every 40 pipes from 0 to 1000 (locks permanently at Biome 25 on 1000+)
-        const val PIPES_PER_BIOME = 40
-        const val BIOME_TRANSITION_START_OFFSET = 30
+        // 26 bespoke biomes: every 30 pipes from 0 to 750 (locks permanently at Biome 25 on 750+)
+        const val PIPES_PER_BIOME = 30
+        const val BIOME_TRANSITION_START_OFFSET = 20
         const val BIOME_COUNT = 26
         const val MAX_BIOME_INDEX = BIOME_COUNT - 1
 
