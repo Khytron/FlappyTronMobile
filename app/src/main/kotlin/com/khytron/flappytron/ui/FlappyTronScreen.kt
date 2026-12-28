@@ -2855,3 +2855,54 @@ private fun HardModeLockedOverlay(
         }
     }
 }
+
+@Preview(name = "Main Menu + Skins Button", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun MainMenuSkinsButtonPreview() {
+    val pixelFont = remember { FontFamily(Font(R.font.bit5x3)) }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(FlappySkyColor),
+    ) {
+        // Simple ground strip at bottom matching menu layout framing
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(132.dp)
+                .background(FlappySandColor),
+        )
+        StartMenuOverlay(
+            pixelFont = pixelFont,
+            activeDeckTitle = "",
+            activeDeckIsCustom = false,
+        )
+        TopHudOverlay(
+            phase = GamePhase.MENU,
+            score = 0,
+            highScore = 200,
+            speedMultiplier = 1f,
+            maxSpeedMultiplier = 1.7f,
+            hardModeEnabled = false,
+            isHardModeUnlocked = true,
+            activeModifier = GameModifier.NONE,
+            musicVolumeStateIndex = 3,
+            sfxVolumeStateIndex = 3,
+            pixelFont = pixelFont,
+            onExitClick = {},
+            onToggleHardMode = {},
+            onLeaderboardClick = {},
+            onFlashcardsClick = {},
+            pendingEggCount = 2,
+            onSkinsClick = {},
+            onPauseClick = {},
+            onResumeClick = {},
+            onMusicVolumeClick = {},
+            onSfxVolumeClick = {},
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = 16.dp, start = 16.dp, end = 16.dp),
+        )
+    }
+}

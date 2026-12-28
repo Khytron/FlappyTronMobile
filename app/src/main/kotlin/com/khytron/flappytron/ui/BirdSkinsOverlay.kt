@@ -41,12 +41,15 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.khytron.flappytron.R
 import com.khytron.flappytron.data.BirdSkinCatalog
 import com.khytron.flappytron.data.BirdSkinSpec
 
@@ -338,16 +341,27 @@ private fun SkinWardrobeCard(
 
         Spacer(modifier = Modifier.height(4.dp))
 
-        Text(
-            text = if (isUnlocked) spec.name else if (spec.isHardMode) "HARD ${spec.requiredPb}" else "PB ${spec.requiredPb}",
-            fontFamily = pixelFont,
-            fontSize = 11.sp,
-            lineHeight = 13.sp,
-            color = FlappyDarkText,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(28.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = when {
+                    isUnlocked && isHatched -> spec.name
+                    spec.isHardMode -> "HARD ${spec.requiredPb}"
+                    else -> "PB ${spec.requiredPb}"
+                },
+                fontFamily = pixelFont,
+                fontSize = 11.sp,
+                lineHeight = 13.sp,
+                color = FlappyDarkText,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
 
         Spacer(modifier = Modifier.height(4.dp))
 
@@ -378,5 +392,60 @@ private fun SkinWardrobeCard(
                 color = pillFg,
             )
         }
+    }
+}
+
+@Preview(name = "Wardrobe - Normal Tab", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun BirdSkinsWardrobeNormalPreview() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF4EC0CA)),
+    ) {
+        BirdSkinsOverlay(
+            normalPb = 200,
+            hardPb = 50,
+            initialHardTab = false,
+            selectedSkinId = "magma_phoenix",
+            hatchedSkinIds = setOf(
+                "classic",
+                "bluejay",
+                "emerald_falcon",
+                "royal_emperor",
+                "magma_phoenix",
+            ),
+            pixelFont = FontFamily(Font(R.font.bit5x3)),
+            onSelectSkin = {},
+            onHatchEgg = {},
+            onClose = {},
+        )
+    }
+}
+
+@Preview(name = "Wardrobe - Hard Tab", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun BirdSkinsWardrobeHardPreview() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF4EC0CA)),
+    ) {
+        BirdSkinsOverlay(
+            normalPb = 200,
+            hardPb = 150,
+            initialHardTab = true,
+            selectedSkinId = "hard_shogun",
+            hatchedSkinIds = setOf(
+                "classic",
+                "hard_vanguard",
+                "hard_viper",
+                "hard_shogun",
+            ),
+            pixelFont = FontFamily(Font(R.font.bit5x3)),
+            onSelectSkin = {},
+            onHatchEgg = {},
+            onClose = {},
+        )
     }
 }
