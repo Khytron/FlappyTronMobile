@@ -175,12 +175,16 @@ private fun DrawScope.drawCrackLightShaft(
     spreadDeg: Float,
     color: Color,
 ) {
+    // Tapered diamond-needle beam: flares gently from the crack then tapers to a crisp glowing tip!
+    val midLen = length * 0.48f
+    val aCenter = angleDeg * (PI / 180.0)
     val a1 = (angleDeg - spreadDeg * 0.5f) * (PI / 180.0)
     val a2 = (angleDeg + spreadDeg * 0.5f) * (PI / 180.0)
     val path = Path().apply {
         moveTo(originX, originY)
-        lineTo(originX + (cos(a1) * length).toFloat(), originY + (sin(a1) * length).toFloat())
-        lineTo(originX + (cos(a2) * length).toFloat(), originY + (sin(a2) * length).toFloat())
+        lineTo(originX + (cos(a1) * midLen).toFloat(), originY + (sin(a1) * midLen).toFloat())
+        lineTo(originX + (cos(aCenter) * length).toFloat(), originY + (sin(aCenter) * length).toFloat())
+        lineTo(originX + (cos(a2) * midLen).toFloat(), originY + (sin(a2) * midLen).toFloat())
         close()
     }
     drawPath(path, color = color)
