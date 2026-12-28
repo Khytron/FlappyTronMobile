@@ -130,6 +130,28 @@ class GamePreferences(context: Context) {
             prefs.edit { putBoolean(KEY_HARD_MODE, value) }
         }
 
+    var selectedBirdSkinId: String
+        get() = prefs.getString(KEY_SELECTED_BIRD_SKIN, BirdSkinCatalog.DEFAULT_SKIN_ID)
+            ?: BirdSkinCatalog.DEFAULT_SKIN_ID
+        set(value) {
+            prefs.edit { putString(KEY_SELECTED_BIRD_SKIN, value) }
+        }
+
+    var hatchedSkinIds: Set<String>
+        get() {
+            val raw = prefs.getString(KEY_HATCHED_SKIN_IDS, BirdSkinCatalog.DEFAULT_SKIN_ID).orEmpty()
+            val parsed = raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toMutableSet()
+            parsed.add(BirdSkinCatalog.DEFAULT_SKIN_ID)
+            return parsed
+        }
+        set(value) {
+            val normalized = (value + BirdSkinCatalog.DEFAULT_SKIN_ID)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toSortedSet()
+            prefs.edit { putString(KEY_HATCHED_SKIN_IDS, normalized.joinToString(",")) }
+        }
+
     companion object {
         private const val PREFS_NAME = "flappytron_prefs"
         private const val KEY_HIGH_SCORE = "high_score"
@@ -145,6 +167,8 @@ class GamePreferences(context: Context) {
         private const val KEY_LAST_UPLOADED_HARD_LB_SCORE = "last_uploaded_hard_lb_score"
         private const val KEY_LOCAL_HARD_LEADERBOARD = "local_hard_leaderboard_json"
         private const val KEY_HARD_MODE = "hard_mode_enabled"
+        private const val KEY_SELECTED_BIRD_SKIN = "selected_bird_skin_id"
+        private const val KEY_HATCHED_SKIN_IDS = "hatched_skin_ids"
         private const val LEGACY_EMULATOR_ANDROID_ID = "9774d56d682e549c"
         private const val HEX_CHARS = "0123456789abcdef"
         const val DEFAULT_FLASHCARD_DECK_ID = "default_science"

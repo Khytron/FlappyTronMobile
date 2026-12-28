@@ -119,6 +119,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.khytron.flappytron.R
 import com.khytron.flappytron.data.AppUpdateInfo
 import com.khytron.flappytron.data.AppUpdateManager
+import com.khytron.flappytron.data.BirdSkinCatalog
+import com.khytron.flappytron.data.BirdSkinSpec
 import com.khytron.flappytron.data.FlashcardRepository
 import com.khytron.flappytron.data.InstallLaunchResult
 import com.khytron.flappytron.data.LeaderboardEntry
@@ -184,6 +186,12 @@ fun FlappyTronScreen(
     leaderboardRepository: LeaderboardRepository? = null,
     flashcardRepository: FlashcardRepository? = null,
     appUpdateManager: AppUpdateManager? = null,
+    selectedBirdSkinId: String = BirdSkinCatalog.DEFAULT_SKIN_ID,
+    hatchedSkinIds: Set<String> = setOf(BirdSkinCatalog.DEFAULT_SKIN_ID),
+    onSelectBirdSkin: (String) -> Unit = {},
+    onMarkSkinHatched: (String) -> Unit = {},
+    onEggCrackSound: (Float) -> Unit = {},
+    onEggHatchSound: () -> Unit = {},
     onToggleHardMode: () -> Unit = {},
     onUploadedScoreUpdated: (Boolean, Int) -> Unit = { _, _ -> },
     onActiveDeckChanged: () -> Unit = {},
@@ -214,6 +222,8 @@ fun FlappyTronScreen(
     // Global Leaderboard, Flashcards, Hard Mode lock & PB Upload modal states
     var showLeaderboardDialog by remember { mutableStateOf(false) }
     var showFlashcardsDialog by remember { mutableStateOf(false) }
+    var showSkinsDialog by remember { mutableStateOf(false) }
+    var hatchingEggQueue by remember { mutableStateOf<List<BirdSkinSpec>>(emptyList()) }
     var showHardModeLockedDialog by remember { mutableStateOf(false) }
     var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
     var updateDismissed by remember { mutableStateOf(false) }
@@ -258,6 +268,13 @@ fun FlappyTronScreen(
             }
             if (engine.phase == GamePhase.PLAYING) {
                 hasUploadedCurrentPb = false
+            }
+            if (engine.phase == GamePhase.GAME_OVER) {
+                val combinedBest = maxOf(engine.normalHighScore, engine.hardHighScore)
+                val newEggs = BirdSkinCatalog.pendingEggsToHatch(combinedBest, hatchedSkinIds)
+                if (newEggs.isNotEmpty() && hatchingEggQueue.isEmpty()) {
+                    hatchingEggQueue = newEggs
+                }
             }
             onPhaseChanged(engine.phase)
         }
@@ -331,23 +348,36 @@ fun FlappyTronScreen(
         }
     }
 
+    val bestPbForSkins = maxOf(observedNormalHighScore, engine.hardHighScore)
+    val pendingEggsCount = BirdSkinCatalog.pendingEggsToHatch(bestPbForSkins, hatchedSkinIds).size
+    val activeHatchingEgg = hatchingEggQueue.firstOrNull()
     val safeTopInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout)
     val showUpdateDialog = availableUpdate != null &&
         !updateDismissed &&
         observedPhase == GamePhase.MENU &&
         !showLeaderboardDialog &&
         !showFlashcardsDialog &&
+        !showSkinsDialog &&
+        activeHatchingEgg == null &&
         !showUploadDialog &&
         !showHardModeLockedDialog
-    val anyModalOpen = showLeaderboardDialog || showUploadDialog || showFlashcardsDialog || showHardModeLockedDialog || showUpdateDialog
+    val anyModalOpen = showLeaderboardDialog ||
+        showUploadDialog ||
+        showFlashcardsDialog ||
+        showSkinsDialog ||
+        activeHatchingEgg != null ||
+        showHardModeLockedDialog ||
+        showUpdateDialog
     val activeModeUploadedScore = if (hardModeEnabled) lastUploadedHardLbScore else lastUploadedNormalLbScore
 
     // Cleanly dismiss topmost open modal on Android Back press instead of closing the app
     BackHandler(enabled = anyModalOpen || showHintDialog) {
         when {
+            activeHatchingEgg != null -> Unit // Finish hatching the milestone egg first
             showHintDialog -> showHintDialog = false
             showUploadDialog && !uploadSubmitting -> showUploadDialog = false
             showHardModeLockedDialog -> showHardModeLockedDialog = false
+            showSkinsDialog -> showSkinsDialog = false
             showFlashcardsDialog -> showFlashcardsDialog = false
             showLeaderboardDialog -> showLeaderboardDialog = false
             showUpdateDialog && updateDialogPhase !is UpdateDialogPhase.Downloading -> updateDismissed = true
@@ -370,6 +400,7 @@ fun FlappyTronScreen(
             },
             update = { view ->
                 view.inputBlockedByModal = anyModalOpen
+                view.setBirdSkin(selectedBirdSkinId)
             },
             modifier = Modifier.fillMaxSize(),
         )
@@ -428,6 +459,10 @@ fun FlappyTronScreen(
                 if (flashcardRepository != null) {
                     showFlashcardsDialog = true
                 }
+            },
+            pendingEggCount = pendingEggsCount,
+            onSkinsClick = {
+                showSkinsDialog = true
             },
             onPauseClick = {
                 engine.pauseGame()
@@ -632,6 +667,44 @@ fun FlappyTronScreen(
                 currentHighScore = observedNormalHighScore,
                 pixelFont = pixelFont,
                 onDismiss = { showHardModeLockedDialog = false },
+            )
+        }
+
+        // Bird Skins Wardrobe modal
+        if (showSkinsDialog) {
+            BirdSkinsOverlay(
+                bestPb = bestPbForSkins,
+                selectedSkinId = selectedBirdSkinId,
+                hatchedSkinIds = hatchedSkinIds,
+                pixelFont = pixelFont,
+                onSelectSkin = { spec ->
+                    onSelectBirdSkin(spec.id)
+                },
+                onHatchEgg = { spec ->
+                    showSkinsDialog = false
+                    hatchingEggQueue = listOf(spec)
+                },
+                onClose = { showSkinsDialog = false },
+            )
+        }
+
+        // Interactive Clash-of-Clans-style Egg Hatch modal (highest z-order!)
+        if (activeHatchingEgg != null) {
+            EggHatchOverlay(
+                skin = activeHatchingEgg,
+                remainingCount = hatchingEggQueue.size,
+                pixelFont = pixelFont,
+                onCrackSound = onEggCrackSound,
+                onHatchSound = onEggHatchSound,
+                onEquipAndContinue = {
+                    onMarkSkinHatched(activeHatchingEgg.id)
+                    onSelectBirdSkin(activeHatchingEgg.id)
+                    hatchingEggQueue = hatchingEggQueue.drop(1)
+                },
+                onKeepCurrentAndContinue = {
+                    onMarkSkinHatched(activeHatchingEgg.id)
+                    hatchingEggQueue = hatchingEggQueue.drop(1)
+                },
             )
         }
 
@@ -848,6 +921,8 @@ private fun TopHudOverlay(
     onToggleHardMode: () -> Unit,
     onLeaderboardClick: () -> Unit,
     onFlashcardsClick: () -> Unit,
+    pendingEggCount: Int = 0,
+    onSkinsClick: () -> Unit = {},
     onPauseClick: () -> Unit,
     onResumeClick: () -> Unit,
     onMusicVolumeClick: () -> Unit,
@@ -920,6 +995,11 @@ private fun TopHudOverlay(
                 PixelFlashcardsIconButton(
                     size = 44.dp,
                     onClick = onFlashcardsClick,
+                )
+                PixelSkinsIconButton(
+                    size = 44.dp,
+                    pendingEggCount = pendingEggCount,
+                    onClick = onSkinsClick,
                 )
             }
         }
@@ -2368,6 +2448,54 @@ private fun PixelResumeIconButton(
         drawRect(ArcadeGreen, topLeft = Offset(3.6f * u, 2.2f * u), size = Size(1.6f * u, 5.6f * u))
         drawRect(ArcadeGreen, topLeft = Offset(5.2f * u, 3.2f * u), size = Size(1.6f * u, 3.6f * u))
         drawRect(ArcadeGreen, topLeft = Offset(6.8f * u, 4.2f * u), size = Size(1.6f * u, 1.6f * u))
+    }
+}
+
+@Composable
+private fun PixelSkinsIconButton(
+    size: Dp,
+    pendingEggCount: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier) {
+        RetroSquareIconButton(
+            size = size,
+            contentDescription = "Bird Skins",
+            onClick = onClick,
+        ) {
+            val u = this.size.minDimension / 10f
+            // Crisp pixel-art bird/egg wardrobe icon
+            drawRect(ArcadeGold, topLeft = Offset(2.0f * u, 2.2f * u), size = Size(6.0f * u, 5.4f * u))
+            drawRect(PanelBorder, topLeft = Offset(1.2f * u, 2.8f * u), size = Size(0.8f * u, 4.2f * u))
+            drawRect(PanelBorder, topLeft = Offset(8.0f * u, 2.8f * u), size = Size(0.8f * u, 4.2f * u))
+            drawRect(PanelBorder, topLeft = Offset(2.2f * u, 1.4f * u), size = Size(5.6f * u, 0.8f * u))
+            drawRect(PanelBorder, topLeft = Offset(2.2f * u, 7.6f * u), size = Size(5.6f * u, 0.8f * u))
+            // Eye + wing + orange beak
+            drawRect(Color.White, topLeft = Offset(5.4f * u, 3.0f * u), size = Size(1.8f * u, 1.8f * u))
+            drawRect(PanelBorder, topLeft = Offset(6.2f * u, 3.6f * u), size = Size(0.8f * u, 1.0f * u))
+            drawRect(Color.White, topLeft = Offset(2.6f * u, 4.6f * u), size = Size(2.2f * u, 1.6f * u))
+            drawRect(ArcadeCoral, topLeft = Offset(6.6f * u, 5.2f * u), size = Size(2.4f * u, 1.6f * u))
+        }
+        if (pendingEggCount > 0) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 4.dp, y = (-4).dp)
+                    .background(ArcadeGold, RoundedCornerShape(8.dp))
+                    .border(1.5.dp, PanelBorder, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = pendingEggCount.toString(),
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.sp,
+                    color = FlappyDarkText,
+                )
+            }
+        }
     }
 }
 

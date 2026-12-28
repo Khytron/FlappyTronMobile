@@ -97,6 +97,8 @@ class MainActivity : ComponentActivity() {
             var hardModeEnabled by remember { mutableStateOf(effectiveHardMode) }
             var lastUploadedNormalLbScore by remember { mutableIntStateOf(preferences.lastUploadedLeaderboardScore) }
             var lastUploadedHardLbScore by remember { mutableIntStateOf(preferences.lastUploadedHardLeaderboardScore) }
+            var selectedBirdSkinId by remember { mutableStateOf(preferences.selectedBirdSkinId) }
+            var hatchedSkinIds by remember { mutableStateOf(preferences.hatchedSkinIds) }
             val lifecycleOwner = LocalLifecycleOwner.current
 
             DisposableEffect(lifecycleOwner) {
@@ -137,6 +139,19 @@ class MainActivity : ComponentActivity() {
                 leaderboardRepository = leaderboardRepository,
                 flashcardRepository = flashcardRepository,
                 appUpdateManager = appUpdateManager,
+                selectedBirdSkinId = selectedBirdSkinId,
+                hatchedSkinIds = hatchedSkinIds,
+                onSelectBirdSkin = { skinId ->
+                    selectedBirdSkinId = skinId
+                    preferences.selectedBirdSkinId = skinId
+                },
+                onMarkSkinHatched = { skinId ->
+                    val updated = hatchedSkinIds + skinId
+                    hatchedSkinIds = updated
+                    preferences.hatchedSkinIds = updated
+                },
+                onEggCrackSound = { pitch -> soundController.playEggCrack(pitch) },
+                onEggHatchSound = { soundController.playEggHatch() },
                 onToggleHardMode = {
                     val next = !hardModeEnabled
                     if (gameEngine.setHardMode(next)) {

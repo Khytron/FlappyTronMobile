@@ -15,6 +15,8 @@ import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.View
 import com.khytron.flappytron.R
+import com.khytron.flappytron.data.BirdSkinCatalog
+import com.khytron.flappytron.data.BirdSkinSpec
 import com.khytron.flappytron.game.FlappyGameEngine
 import com.khytron.flappytron.game.GameModifier
 import com.khytron.flappytron.game.GamePhase
@@ -121,7 +123,30 @@ class FlappyGameView(
 
     private val loadedBiomes = AtomicReferenceArray<BiomeBitmaps?>(biomeSpecs.size)
     private val preloadExecutor = Executors.newSingleThreadExecutor()
-    private val birdFrames: Array<Bitmap>
+    private val skinFramesCache = HashMap<String, Array<Bitmap>>()
+    private var activeSkinId: String = BirdSkinCatalog.DEFAULT_SKIN_ID
+    private var activeSkinSpec: BirdSkinSpec = BirdSkinCatalog.findById(BirdSkinCatalog.DEFAULT_SKIN_ID)
+    private var birdFrames: Array<Bitmap>
+    private var prismaticTrailTimer = 0f
+    private var prismaticColorIdx = 0
+
+    fun setBirdSkin(skinId: String) {
+        val spec = BirdSkinCatalog.findById(skinId)
+        if (spec.id == activeSkinId) return
+        activeSkinId = spec.id
+        activeSkinSpec = spec
+        birdFrames = skinFramesCache.getOrPut(spec.id) {
+            val res = context.resources
+            val opts = BitmapFactory.Options().apply { inScaled = false }
+            val (f1, f2, f3) = BirdSkinResources.frameResIds(spec.id)
+            arrayOf(
+                BitmapFactory.decodeResource(res, f1, opts),
+                BitmapFactory.decodeResource(res, f2, opts),
+                BitmapFactory.decodeResource(res, f3, opts),
+            )
+        }
+        invalidate()
+    }
 
     // Pre-allocated paints & rects (ZERO per-frame heap allocations!)
     private val spritePaint = Paint().apply {
@@ -216,6 +241,7 @@ class FlappyGameView(
             BitmapFactory.decodeResource(res, R.drawable.bird_02, opts),
             BitmapFactory.decodeResource(res, R.drawable.bird_03, opts),
         )
+        skinFramesCache[BirdSkinCatalog.DEFAULT_SKIN_ID] = birdFrames
 
         // Load Biome 0 synchronously for instant first frame; preload Biomes 1..25 off the UI thread
         loadedBiomes.set(0, decodeBiome(0))
@@ -567,6 +593,12 @@ class FlappyGameView(
         val birdTop = (birdCenterY - birdH * 0.5f).roundToInt()
 
         val frame = birdFrames[engine.wingFrameIndex.coerceIn(0, birdFrames.lastIndex)]
+        val drawScaleW = frame.width.toFloat() / 17f
+        val drawScaleH = frame.height.toFloat() / 12f
+        val spriteDrawW = (birdW * drawScaleW).roundToInt().coerceAtLeast(1)
+        val spriteDrawH = (birdH * drawScaleH).roundToInt().coerceAtLeast(1)
+        val spriteLeft = (birdCenterX - spriteDrawW * 0.5f).roundToInt()
+        val spriteTop = (birdCenterY - spriteDrawH * 0.5f).roundToInt()
         if (engine.activeModifier != GameModifier.NONE) {
             drawModifierBirdEffect(
                 canvas = canvas,
@@ -590,7 +622,7 @@ class FlappyGameView(
         } else {
             255
         }
-        dstRect.set(birdLeft, birdTop, birdLeft + birdW, birdTop + birdH)
+        dstRect.set(spriteLeft, spriteTop, spriteLeft + spriteDrawW, spriteTop + spriteDrawH)
         canvas.save()
         if (groundSquashTimer > 0f) {
             val sq = (groundSquashTimer / GROUND_SQUASH_DURATION).coerceIn(0f, 1f)
@@ -1441,6 +1473,7 @@ class FlappyGameView(
                 }
                 else -> Unit
             }
+            val palette = activeSkinSpec.featherPalette
             for (i in 0 until 5) {
                 val p = nextJuiceParticle()
                 p.x = engine.birdX - 0.18f - (i % 3) * 0.08f
@@ -1450,11 +1483,26 @@ class FlappyGameView(
                 p.age = 0f
                 p.maxAge = 0.28f + (i % 3) * 0.05f
                 p.sizePx = if (i % 2 == 0) 7f else 5f
-                p.colorRgb = when (i % 3) {
-                    0 -> 0xFFFFFF
-                    1 -> 0xFFF4CE
-                    else -> 0xFFD966
-                }
+                p.colorRgb = palette[i % palette.size]
+            }
+        }
+
+        // Solar Seraphim (PB 1000) passive prismatic stardust trail while flying!
+        if (activeSkinSpec.hasPrismaticTrail && engine.phase == GamePhase.PLAYING) {
+            prismaticTrailTimer += dt
+            if (prismaticTrailTimer >= 0.055f) {
+                prismaticTrailTimer = 0f
+                val palette = activeSkinSpec.featherPalette
+                val p = nextJuiceParticle()
+                p.x = engine.birdX - 0.28f
+                p.y = engine.birdY + sin(ambientClockSeconds * 9f) * 0.12f
+                p.vx = -2.2f
+                p.vy = sin(ambientClockSeconds * 13f) * 0.45f
+                p.age = 0f
+                p.maxAge = 0.36f
+                p.sizePx = if (prismaticColorIdx % 2 == 0) 8f else 6f
+                p.colorRgb = palette[prismaticColorIdx % palette.size]
+                prismaticColorIdx = (prismaticColorIdx + 1) % palette.size
             }
         }
 

@@ -35,6 +35,8 @@ class SoundController(
     private val quizCorrectId: Int
     private val swooshId: Int
     private val warningId: Int
+    private val eggCrackId: Int
+    private val eggHatchId: Int
 
     private val audioExecutor: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
     private val transitionGen = AtomicInteger(0)
@@ -86,6 +88,8 @@ class SoundController(
         quizCorrectId = soundPool.load(appContext, R.raw.sfx_quiz_correct, 1)
         swooshId = soundPool.load(appContext, R.raw.sfx_swooshing, 1)
         warningId = soundPool.load(appContext, R.raw.sfx_warning, 1)
+        eggCrackId = soundPool.load(appContext, R.raw.sfx_egg_crack, 1)
+        eggHatchId = soundPool.load(appContext, R.raw.sfx_egg_hatch, 1)
 
         audioExecutor.execute {
             startInitialBiome(0)
@@ -285,6 +289,12 @@ class SoundController(
     fun playQuizCorrect() = playSfx(quizCorrectId, gainScale = 0.95f)
     fun playSwoosh() = playSfx(swooshId, gainScale = 0.9f)
     fun playWarning() = playSfx(warningId, gainScale = 0.95f)
+    fun playEggCrack(pitchRate: Float = 1.0f) {
+        if (released || sfxVolumeLevel <= 0f || eggCrackId == 0) return
+        val vol = (sfxVolumeLevel * 0.95f).coerceIn(0f, 1f)
+        soundPool.play(eggCrackId, vol, vol, 1, 0, pitchRate.coerceIn(0.75f, 1.5f))
+    }
+    fun playEggHatch() = playSfx(eggHatchId, gainScale = 1.0f)
 
     private fun playSfx(soundId: Int, gainScale: Float = 1.0f) {
         if (released || sfxVolumeLevel <= 0f || soundId == 0) return
