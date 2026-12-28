@@ -54,6 +54,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -112,8 +113,14 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.khytron.flappytron.R
+import com.khytron.flappytron.data.AppUpdateInfo
+import com.khytron.flappytron.data.AppUpdateManager
 import com.khytron.flappytron.data.FlashcardRepository
+import com.khytron.flappytron.data.InstallLaunchResult
 import com.khytron.flappytron.data.LeaderboardEntry
 import com.khytron.flappytron.data.LeaderboardFetchResult
 import com.khytron.flappytron.data.LeaderboardRepository
@@ -176,6 +183,7 @@ fun FlappyTronScreen(
     lastUploadedHardLbScore: Int = 0,
     leaderboardRepository: LeaderboardRepository? = null,
     flashcardRepository: FlashcardRepository? = null,
+    appUpdateManager: AppUpdateManager? = null,
     onToggleHardMode: () -> Unit = {},
     onUploadedScoreUpdated: (Boolean, Int) -> Unit = { _, _ -> },
     onActiveDeckChanged: () -> Unit = {},
@@ -207,6 +215,10 @@ fun FlappyTronScreen(
     var showLeaderboardDialog by remember { mutableStateOf(false) }
     var showFlashcardsDialog by remember { mutableStateOf(false) }
     var showHardModeLockedDialog by remember { mutableStateOf(false) }
+    var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var updateDismissed by remember { mutableStateOf(false) }
+    var updateDialogPhase by remember { mutableStateOf<UpdateDialogPhase>(UpdateDialogPhase.Available) }
+    val lifecycleOwner = LocalLifecycleOwner.current
     val isHardModeUnlocked = observedNormalHighScore >= FlappyGameEngine.HARD_MODE_UNLOCK_PB
     var activeDeckTitle by remember { mutableStateOf(flashcardRepository?.getActiveDeck()?.title ?: "") }
     var activeDeckIsCustom by remember { mutableStateOf(flashcardRepository?.getActiveDeck()?.isDefault == false) }
@@ -290,8 +302,44 @@ fun FlappyTronScreen(
         }
     }
 
+    // Silently check GitHub Releases for a newer version on app launch
+    LaunchedEffect(appUpdateManager) {
+        val found = appUpdateManager?.checkForUpdate() ?: return@LaunchedEffect
+        availableUpdate = found
+        updateDismissed = false
+        updateDialogPhase = UpdateDialogPhase.Available
+    }
+
+    // Automatically launch the installer when returning from Android's "Install unknown apps" screen
+    DisposableEffect(lifecycleOwner, updateDialogPhase, appUpdateManager) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val manager = appUpdateManager
+                val phase = updateDialogPhase
+                if (manager != null &&
+                    phase is UpdateDialogPhase.NeedsPermission &&
+                    manager.canInstallPackages()
+                ) {
+                    updateDialogPhase = UpdateDialogPhase.ReadyToInstall(phase.apkFile)
+                    manager.launchApkInstall(phase.apkFile)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
     val safeTopInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout)
-    val anyModalOpen = showLeaderboardDialog || showUploadDialog || showFlashcardsDialog || showHardModeLockedDialog
+    val showUpdateDialog = availableUpdate != null &&
+        !updateDismissed &&
+        observedPhase == GamePhase.MENU &&
+        !showLeaderboardDialog &&
+        !showFlashcardsDialog &&
+        !showUploadDialog &&
+        !showHardModeLockedDialog
+    val anyModalOpen = showLeaderboardDialog || showUploadDialog || showFlashcardsDialog || showHardModeLockedDialog || showUpdateDialog
     val activeModeUploadedScore = if (hardModeEnabled) lastUploadedHardLbScore else lastUploadedNormalLbScore
 
     // Cleanly dismiss topmost open modal on Android Back press instead of closing the app
@@ -302,6 +350,7 @@ fun FlappyTronScreen(
             showHardModeLockedDialog -> showHardModeLockedDialog = false
             showFlashcardsDialog -> showFlashcardsDialog = false
             showLeaderboardDialog -> showLeaderboardDialog = false
+            showUpdateDialog && updateDialogPhase !is UpdateDialogPhase.Downloading -> updateDismissed = true
         }
     }
 
@@ -583,6 +632,81 @@ fun FlappyTronScreen(
                 currentHighScore = observedNormalHighScore,
                 pixelFont = pixelFont,
                 onDismiss = { showHardModeLockedDialog = false },
+            )
+        }
+
+        // In-app GitHub Releases update popup (only shown on Menu when idle)
+        val pendingUpdate = availableUpdate
+        val updater = appUpdateManager
+        if (showUpdateDialog && pendingUpdate != null && updater != null) {
+            UpdateAvailableOverlay(
+                currentVersion = updater.currentVersion,
+                updateInfo = pendingUpdate,
+                dialogPhase = updateDialogPhase,
+                pixelFont = pixelFont,
+                onUpdateNow = {
+                    updateDialogPhase = UpdateDialogPhase.Downloading(0f, 0L, pendingUpdate.apkSizeBytes)
+                    coroutineScope.launch {
+                        val result = updater.downloadApk(pendingUpdate) { progress, downloaded, total ->
+                            coroutineScope.launch {
+                                if (updateDialogPhase is UpdateDialogPhase.Downloading) {
+                                    updateDialogPhase = UpdateDialogPhase.Downloading(progress, downloaded, total)
+                                }
+                            }
+                        }
+                        result.onSuccess { apkFile ->
+                            when (updater.launchApkInstall(apkFile)) {
+                                InstallLaunchResult.LAUNCHED -> {
+                                    updateDialogPhase = UpdateDialogPhase.ReadyToInstall(apkFile)
+                                }
+
+                                InstallLaunchResult.NEEDS_UNKNOWN_SOURCES_PERMISSION -> {
+                                    updateDialogPhase = UpdateDialogPhase.NeedsPermission(apkFile)
+                                }
+
+                                InstallLaunchResult.FAILED -> {
+                                    updateDialogPhase = UpdateDialogPhase.Error(
+                                        "Could not open Android installer. Try Browser."
+                                    )
+                                }
+                            }
+                        }.onFailure { err ->
+                            updateDialogPhase = UpdateDialogPhase.Error(
+                                err.message ?: "Download failed."
+                            )
+                        }
+                    }
+                },
+                onOpenSettings = {
+                    val opened = updater.openUnknownSourcesSettings()
+                    if (!opened) {
+                        updateDialogPhase = UpdateDialogPhase.Error(
+                            "Open Settings -> Install unknown apps for FlappyTron."
+                        )
+                    }
+                },
+                onInstallDownloaded = { apkFile ->
+                    when (updater.launchApkInstall(apkFile)) {
+                        InstallLaunchResult.LAUNCHED -> Unit
+                        InstallLaunchResult.NEEDS_UNKNOWN_SOURCES_PERMISSION -> {
+                            updateDialogPhase = UpdateDialogPhase.NeedsPermission(apkFile)
+                        }
+
+                        InstallLaunchResult.FAILED -> {
+                            updateDialogPhase = UpdateDialogPhase.Error(
+                                "Could not open Android installer. Try Browser."
+                            )
+                        }
+                    }
+                },
+                onOpenBrowser = {
+                    updater.openReleasePageInBrowser(pendingUpdate.releasePageUrl)
+                },
+                onDismiss = {
+                    if (updateDialogPhase !is UpdateDialogPhase.Downloading) {
+                        updateDismissed = true
+                    }
+                },
             )
         }
     }

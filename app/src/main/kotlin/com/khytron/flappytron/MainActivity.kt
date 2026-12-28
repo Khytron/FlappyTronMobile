@@ -1,6 +1,8 @@
 package com.khytron.flappytron
 
+import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -20,6 +22,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.khytron.flappytron.audio.SoundController
+import com.khytron.flappytron.data.AppUpdateManager
 import com.khytron.flappytron.data.FlashcardRepository
 import com.khytron.flappytron.data.GamePreferences
 import com.khytron.flappytron.data.GamePreferencesFlashcardStore
@@ -36,6 +39,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var gameEngine: FlappyGameEngine
     private lateinit var leaderboardRepository: LeaderboardRepository
     private lateinit var flashcardRepository: FlashcardRepository
+    private lateinit var appUpdateManager: AppUpdateManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,6 +60,19 @@ class MainActivity : ComponentActivity() {
         )
         flashcardRepository = FlashcardRepository(
             store = GamePreferencesFlashcardStore(preferences),
+        )
+        val installedVersionName = runCatching {
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageInfo(packageName, 0)
+            }
+            info.versionName.orEmpty().ifBlank { "1.0.0" }
+        }.getOrDefault("1.0.0")
+        appUpdateManager = AppUpdateManager(
+            context = applicationContext,
+            currentVersion = installedVersionName,
         )
         gameEngine = FlappyGameEngine(
             initialHighScore = preferences.highScore,
@@ -119,6 +136,7 @@ class MainActivity : ComponentActivity() {
                 lastUploadedHardLbScore = lastUploadedHardLbScore,
                 leaderboardRepository = leaderboardRepository,
                 flashcardRepository = flashcardRepository,
+                appUpdateManager = appUpdateManager,
                 onToggleHardMode = {
                     val next = !hardModeEnabled
                     if (gameEngine.setHardMode(next)) {

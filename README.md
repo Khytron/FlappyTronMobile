@@ -4,10 +4,12 @@ A native Android (Kotlin + Jetpack Compose + hardware-accelerated native game vi
 
 ## Download
 
-- **[Download Latest APK (GitHub Releases)](https://github.com/Khytron/FlappyTronMobile/releases/latest)** — signed Android release (`FlappyTron-v1.1.0.apk`, Android 7.0+ / API 24+).
+- **[Download Latest APK (GitHub Releases)](https://github.com/Khytron/FlappyTronMobile/releases/latest)** — signed Android release (`FlappyTron-v1.1.1.apk`, Android 7.0+ / API 24+).
 - Also available on [**itch.io**](https://khytron.itch.io/flappytron-mobile).
 
-## Features (v1.1.0)
+## Features (v1.1.1)
+
+- **In-App Auto-Updater**: Automatically checks GitHub Releases on launch, pops up a retro update dialog with release notes, downloads the APK right inside the app with a live progress bar, and launches Android's installer for a seamless in-place update (keeping PBs, Hard Mode unlock, username, and custom flashcards).
 
 - **26 Bespoke Pixel-Art Biomes (`0 → 1000+` pipes)**: Smooth 10-pipe transitions across unique skies, parallax props, pipes, and floors — from *Sunny Meadow*, *Amber Autumn*, and *Abyssal Magma* through *Cyberpunk Neon*, *Event Horizon*, and *Prismatic Infinity* — with animated birds, twinkling/shooting stars, rain, and floating atmospheric effects.
 - **15 Active Game Modes (Pure Random & Unique VFX)**: Pure independent random selection across all 15 modes (yes, back-to-back **2X Score** streaks and cursed **Ghost Pipe** runs are real!), each with its own unique zero-allocation visual effects — distinct colored border glows plus mode-specific pipe, sky, trail, hologram afterimage, and flap-triggered effects — preceded by a 1-second flashing warning alert.
