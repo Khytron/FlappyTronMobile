@@ -33,7 +33,7 @@ import kotlin.math.sin
  * - Supports all 26 bespoke pixel-art biomes (pipes 0 to 1000+) with background preloading
  *   so app launch is instant and biome transitions have zero frame hitches.
  * - Zero per-frame heap allocations inside onDraw().
- * - Full 0-alpha invisibility beat for Ghost Pipes and visual cues for Bullet Time / Wind / 2X.
+ * - Full 0-alpha invisibility beat for Ghost Pipes and visual cues for Time Warp / Wind / 2X.
  */
 @SuppressLint("ViewConstructor")
 class FlappyGameView(

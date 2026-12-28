@@ -36,7 +36,7 @@ enum class GameModifier(
     HYPER_FLAP("HYPER FLAP", "HYPER FLAP!"),
     STAIRCASE("STAIRCASE", "STAIRCASE!"),
     PULSE_GAPS("BREATHING PIPES", "BREATHING PIPES!"),
-    SLOW_MOTION("BULLET TIME", "BULLET TIME!"),
+    SLOW_MOTION("TIME WARP", "TIME WARP!"),
 }
 
 sealed interface GameEvent {
