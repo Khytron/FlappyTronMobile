@@ -4,14 +4,14 @@ A native Android (Kotlin + Jetpack Compose + hardware-accelerated native game vi
 
 ## Download
 
-- **[Download Latest APK (GitHub Releases)](https://github.com/Khytron/FlappyTronMobile/releases/latest)** — signed Android release (`FlappyTron-v1.1.1.apk`, Android 7.0+ / API 24+).
+- **[Download Latest APK (GitHub Releases)](https://github.com/Khytron/FlappyTronMobile/releases/latest)** — signed Android release (`FlappyTron-v1.1.2.apk`, Android 7.0+ / API 24+).
 - Also available on [**itch.io**](https://khytron.itch.io/flappytron-mobile).
 
-## Features (v1.1.1)
+## Features (v1.1.2)
 
 - **In-App Auto-Updater**: Automatically checks GitHub Releases on launch, pops up a retro update dialog with release notes, downloads the APK right inside the app with a live progress bar, and launches Android's installer for a seamless in-place update (keeping PBs, Hard Mode unlock, username, and custom flashcards).
 
-- **26 Bespoke Pixel-Art Biomes (`0 → 1000+` pipes)**: Smooth 10-pipe transitions across unique skies, parallax props, pipes, and floors — from *Sunny Meadow*, *Amber Autumn*, and *Abyssal Magma* through *Cyberpunk Neon*, *Event Horizon*, and *Prismatic Infinity* — with animated birds, twinkling/shooting stars, rain, and floating atmospheric effects.
+- **26 Bespoke Pixel-Art Biomes (`0 → 750+` pipes, every 30 pipes)**: Smooth 10-pipe transitions across unique skies, parallax props, pipes, and floors — from *Sunny Meadow*, *Amber Autumn*, and *Abyssal Magma* through *Cyberpunk Neon*, *Event Horizon*, and *Prismatic Infinity* — with animated birds, twinkling/shooting stars, rain, and floating atmospheric effects.
 - **15 Active Game Modes (Pure Random & Unique VFX)**: Pure independent random selection across all 15 modes (yes, back-to-back **2X Score** streaks and cursed **Ghost Pipe** runs are real!), each with its own unique zero-allocation visual effects — distinct colored border glows plus mode-specific pipe, sky, trail, hologram afterimage, and flap-triggered effects — preceded by a 1-second flashing warning alert.
 - **The Twist — Second-Chance Science & CS Quiz**: Collide with a pipe, ground, or ceiling to trigger **Quiz Time** powered by **400 fun science & computer science facts** with handcrafted non-spoiler hints and no-repeat per-run decks. Answer correctly to revive with a dead-center **3 → 2 → 1** countdown.
 - **Custom Flashcards & Share Codes**: Read-only default 400-card deck plus up to **10 custom decks** with optional hints, multi-answer support, and compressed **`FTDECK1:`** clipboard/share codes. Using custom decks automatically locks PB/leaderboard submissions for fair play.
