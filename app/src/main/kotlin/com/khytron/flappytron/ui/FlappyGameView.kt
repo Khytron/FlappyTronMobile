@@ -8,6 +8,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.Rect
 import android.view.Choreographer
 import android.view.MotionEvent
@@ -148,6 +150,12 @@ class FlappyGameView(
     }
     private val srcRect = Rect()
     private val dstRect = Rect()
+    private val echoPaint = Paint().apply {
+        isFilterBitmap = false
+        isDither = false
+        isAntiAlias = false
+        colorFilter = PorterDuffColorFilter(0xFF5CE1FF.toInt(), PorterDuff.Mode.SRC_ATOP)
+    }
 
     private var lastPhase = engine.phase
     private var lastScore = engine.score
@@ -190,6 +198,12 @@ class FlappyGameView(
     private var groundSquashTimer = 0f
     private var groundCrackTimer = 0f
     private var groundCrackWorldX = 0f
+    private var modeFlapPulseTimer = 0f
+    private val echoX = FloatArray(4)
+    private val echoY = FloatArray(4)
+    private val echoTilt = FloatArray(4)
+    private var echoCount = 0
+    private var echoSampleTimer = 0f
 
     init {
         val res = context.resources
@@ -404,6 +418,19 @@ class FlappyGameView(
         val groundTopScreenY = centerY - FlappyGameEngine.GROUND_TOP_Y * ppu
         drawBiomeAtmosphere(canvas, w.toFloat(), groundTopScreenY, curBiome.spec, nextBiome.spec, blend)
 
+        // 2c. Sky-layer world accents for specific modes (zero-allocation, no bird glow clutter)
+        val clock = engine.modeClockSeconds
+        if (engine.activeModifier != GameModifier.NONE) {
+            drawModifierWorldEffect(
+                canvas = canvas,
+                modifier = engine.activeModifier,
+                w = w.toFloat(),
+                groundY = groundTopScreenY,
+                clock = clock,
+                isHardMode = engine.hardMode,
+            )
+        }
+
         // 3. Pipes (Ghost Pipes smoothly turn 100% invisible [alpha = 0] before reappearing!)
         val pipePixelW = (FlappyGameEngine.PIPE_WIDTH * ppu).roundToInt().coerceAtLeast(1)
         val pipePixelH = (FlappyGameEngine.PIPE_SPRITE_HEIGHT * ppu).roundToInt().coerceAtLeast(1)
@@ -411,7 +438,6 @@ class FlappyGameView(
         val pipeSrcH = curBiome.pipe.height
         val pipes = engine.pipes
         val isGhostMode = engine.activeModifier == GameModifier.GHOST_PIPES
-        val clock = engine.modeClockSeconds
 
         canvas.save()
         canvas.clipRect(0f, 0f, w.toFloat(), groundTopScreenY)
@@ -464,6 +490,49 @@ class FlappyGameView(
                     canvas.drawBitmap(nextBiome.pipe, srcRect, dstRect, blendPaint)
                 }
             }
+
+            if (engine.activeModifier != GameModifier.NONE) {
+                drawModifierPipeEffect(
+                    canvas = canvas,
+                    modifier = engine.activeModifier,
+                    pipe = pipe,
+                    leftPx = leftPx.toFloat(),
+                    rightPx = rightPx.toFloat(),
+                    bottomPipeTopPx = bottomTopPx.toFloat(),
+                    topPipeBottomPx = topBottomPx.toFloat(),
+                    pipeAlpha = pipeAlpha,
+                    clock = clock,
+                    isHardMode = engine.hardMode,
+                )
+            }
+        }
+
+        // STAIRCASE: translucent cobalt-blue horizontal blueprint step guides between consecutive pipes
+        if (engine.activeModifier == GameModifier.STAIRCASE && pipes.size >= 2) {
+            solidPaint.color = 0x553B82F6
+            for (i in 0 until pipes.lastIndex) {
+                val p1 = pipes[i]
+                val p2 = pipes[i + 1]
+                val x1 = centerX + p1.x * ppu + pipePixelW * 0.5f
+                val x2 = centerX + p2.x * ppu - pipePixelW * 0.5f
+                if (x2 <= x1) continue
+                val yMid = centerY - p1.y * ppu
+                var dx = x1 + 6f
+                while (dx < x2 - 8f) {
+                    val segEnd = (dx + 12f).coerceAtMost(x2 - 4f)
+                    canvas.drawRect(dx, yMid - 2f, segEnd, yMid + 2f, solidPaint)
+                    dx += 22f
+                }
+                val yNext = centerY - p2.y * ppu
+                val stepTop = if (yMid < yNext) yMid else yNext
+                val stepBot = if (yMid < yNext) yNext else yMid
+                var dy = stepTop
+                while (dy < stepBot - 4f) {
+                    val segEnd = (dy + 8f).coerceAtMost(stepBot)
+                    canvas.drawRect(x2 - 4f, dy, x2, segEnd, solidPaint)
+                    dy += 14f
+                }
+            }
         }
         canvas.restore()
 
@@ -472,10 +541,10 @@ class FlappyGameView(
             val windForce = engine.currentWindForce
             val streakTiltY = -windForce * 5.5f
             val streakLen = w * 0.16f
-            for (i in 0 until 7) {
-                val speedOffset = (clock * (340f + i * 35f) + i * 197f) % (w + streakLen)
+            for (i in 0 until 9) {
+                val speedOffset = (clock * (330f + i * 33f) + i * 179f) % (w + streakLen)
                 val sx = w - speedOffset
-                val sy = h * (0.14f + i * 0.10f)
+                val sy = h * (0.10f + i * 0.085f)
                 canvas.drawLine(sx, sy, sx + streakLen, sy + streakTiltY, windPaint)
             }
         }
@@ -522,6 +591,7 @@ class FlappyGameView(
         val birdLeft = (birdCenterX - birdW * 0.5f).roundToInt()
         val birdTop = (birdCenterY - birdH * 0.5f).roundToInt()
 
+        val frame = birdFrames[engine.wingFrameIndex.coerceIn(0, birdFrames.lastIndex)]
         if (engine.activeModifier != GameModifier.NONE) {
             drawModifierBirdEffect(
                 canvas = canvas,
@@ -529,6 +599,11 @@ class FlappyGameView(
                 cx = birdCenterX,
                 cy = birdCenterY,
                 birdW = birdW.toFloat(),
+                birdH = birdH.toFloat(),
+                centerX = centerX,
+                centerY = centerY,
+                ppu = ppu,
+                frame = frame,
                 clock = clock,
                 isHardMode = engine.hardMode,
             )
@@ -540,7 +615,6 @@ class FlappyGameView(
         } else {
             255
         }
-        val frame = birdFrames[engine.wingFrameIndex.coerceIn(0, birdFrames.lastIndex)]
         dstRect.set(birdLeft, birdTop, birdLeft + birdW, birdTop + birdH)
         canvas.save()
         if (groundSquashTimer > 0f) {
@@ -590,183 +664,156 @@ class FlappyGameView(
         canvas.drawRect(innerInset, innerInset, w - innerInset, h - innerInset, strokePaint)
     }
 
+    private fun drawModifierWorldEffect(
+        canvas: Canvas,
+        modifier: GameModifier,
+        w: Float,
+        groundY: Float,
+        clock: Float,
+        isHardMode: Boolean,
+    ) {
+        val speedMul = if (isHardMode) 1.32f else 1.0f
+        when (modifier) {
+            GameModifier.VARIABLE_SPACING -> {
+                // Subtle horizontal glitch scanlines shifting across the sky
+                for (i in 0 until 5) {
+                    val phase = (clock * (0.9f + i * 0.25f) * speedMul + i * 0.37f) % 1f
+                    val y = groundY * (0.14f + i * 0.17f) + sin(clock * 7f + i * 2.1f) * 14f
+                    val segW = 48f + (i % 3) * 32f
+                    val x = (w + segW) * phase - segW
+                    val rgb = if (i % 2 == 0) 0xFF3DF5 else 0x00F5FF
+                    solidPaint.color = (0x3D shl 24) or rgb
+                    canvas.drawRect(x, y, x + segW, y + 3f, solidPaint)
+                }
+            }
+
+            GameModifier.STRONG_GRAVITY -> {
+                // Faint crimson downward gravity pull lines across the sky
+                for (i in 0 until 9) {
+                    val px = ((i * 79 + 23) % 94 + 3) / 100f * w
+                    val py = ((clock * (310f + (i % 3) * 85f) * speedMul + i * 143f) % (groundY + 40f)) - 40f
+                    val len = 26f + (i % 3) * 14f
+                    solidPaint.color = (0x3B shl 24) or 0xFF4D42
+                    canvas.drawRect(px, py, px + 3f, py + len, solidPaint)
+                }
+            }
+
+            GameModifier.LOW_GRAVITY -> {
+                // Gently rising pale-lavender lunar motes floating upward across the sky
+                for (i in 0 until 10) {
+                    val px = ((i * 91 + 17) % 92 + 4) / 100f * w + sin(clock * 1.6f + i * 1.3f) * 16f
+                    val py = groundY - ((clock * (38f + (i % 4) * 11f) * speedMul + i * 117f) % groundY)
+                    val sz = if (i % 3 == 0) 6f else 4f
+                    val tw = 0.45f + 0.55f * sin(clock * 2.5f + i * 1.7f)
+                    val a = (tw * 125f).roundToInt().coerceIn(25, 135)
+                    solidPaint.color = (a shl 24) or 0xE4DCFF
+                    canvas.drawRect(px, py, px + sz, py + sz, solidPaint)
+                }
+            }
+
+            GameModifier.GHOST_PIPES -> {
+                // Drifting spectral violet wisps floating lazily through the background
+                for (i in 0 until 8) {
+                    val px = w - ((clock * (28f + (i % 3) * 14f) * speedMul + i * 157f) % (w + 24f))
+                    val py = groundY * (0.16f + (i % 5) * 0.16f) + sin(clock * 1.7f + i * 2.0f) * 18f
+                    val tw = 0.35f + 0.65f * (0.5f + 0.5f * sin(clock * 2.4f + i * 1.5f))
+                    val a = (tw * 115f).roundToInt().coerceIn(20, 120)
+                    solidPaint.color = (a shl 24) or 0xC084FC
+                    canvas.drawRect(px, py, px + 7f, py + 7f, solidPaint)
+                    solidPaint.color = ((a / 2) shl 24) or 0xF3E8FF
+                    canvas.drawRect(px + 2f, py + 2f, px + 5f, py + 5f, solidPaint)
+                }
+            }
+
+            else -> Unit
+        }
+    }
+
+    private fun drawModifierPipeEffect(
+        canvas: Canvas,
+        modifier: GameModifier,
+        pipe: com.khytron.flappytron.game.PipePair,
+        leftPx: Float,
+        rightPx: Float,
+        bottomPipeTopPx: Float,
+        topPipeBottomPx: Float,
+        pipeAlpha: Int,
+        clock: Float,
+        isHardMode: Boolean,
+    ) {
+        val midX = (leftPx + rightPx) * 0.5f
+        when (modifier) {
+            GameModifier.MOVING_PIPES -> {
+                val vy = pipe.verticalVelocity
+                if (abs(vy) > 0.12f) {
+                    val movingUp = vy > 0f
+                    val bob = sin(clock * 9f) * 2.5f
+                    solidPaint.color = 0xE6FFBE42.toInt()
+                    if (movingUp) {
+                        val ay = bottomPipeTopPx + 14f - bob
+                        canvas.drawRect(midX - 3f, ay - 6f, midX + 3f, ay - 2f, solidPaint)
+                        canvas.drawRect(midX - 7f, ay - 2f, midX + 7f, ay + 2f, solidPaint)
+                        canvas.drawRect(midX - 11f, ay + 2f, midX + 11f, ay + 5f, solidPaint)
+                    } else {
+                        val ay = topPipeBottomPx - 14f + bob
+                        canvas.drawRect(midX - 11f, ay - 5f, midX + 11f, ay - 2f, solidPaint)
+                        canvas.drawRect(midX - 7f, ay - 2f, midX + 7f, ay + 2f, solidPaint)
+                        canvas.drawRect(midX - 3f, ay + 2f, midX + 3f, ay + 6f, solidPaint)
+                    }
+                }
+            }
+
+            GameModifier.TIGHT_SQUEEZE -> {
+                // Crisp coral-pink laser rim along both inner pipe opening lips
+                val pulse = 0.65f + 0.35f * sin(clock * if (isHardMode) 11f else 8f)
+                val a = (pulse * 225f).roundToInt().coerceIn(80, 235)
+                solidPaint.color = (a shl 24) or 0xFF2E63
+                canvas.drawRect(leftPx - 2f, topPipeBottomPx - 5f, rightPx + 2f, topPipeBottomPx + 2f, solidPaint)
+                canvas.drawRect(leftPx - 2f, bottomPipeTopPx - 2f, rightPx + 2f, bottomPipeTopPx + 5f, solidPaint)
+            }
+
+            GameModifier.PULSE_GAPS -> {
+                // Bioluminescent teal rim breathing in exact sync with this pipe's gap
+                val breath = 0.5f + 0.5f * sin(clock * engine.pulseGapFrequency + pipe.ghostPhase)
+                val a = (95f + breath * 145f).roundToInt().coerceIn(60, 240)
+                val thick = 3f + breath * 5f
+                solidPaint.color = (a shl 24) or 0x14F195
+                canvas.drawRect(leftPx - 1f, topPipeBottomPx - thick, rightPx + 1f, topPipeBottomPx + 1f, solidPaint)
+                canvas.drawRect(leftPx - 1f, bottomPipeTopPx - 1f, rightPx + 1f, bottomPipeTopPx + thick, solidPaint)
+            }
+
+            GameModifier.GHOST_PIPES -> {
+                // Faint spectral violet shimmer hugging the rim while phasing in/out
+                if (pipeAlpha in 20..195) {
+                    val shimmerAlpha = (pipeAlpha * 0.55f).roundToInt().coerceIn(18, 120)
+                    solidPaint.color = (shimmerAlpha shl 24) or 0xC084FC
+                    canvas.drawRect(leftPx - 1f, topPipeBottomPx - 4f, rightPx + 1f, topPipeBottomPx + 1f, solidPaint)
+                    canvas.drawRect(leftPx - 1f, bottomPipeTopPx - 1f, rightPx + 1f, bottomPipeTopPx + 4f, solidPaint)
+                }
+            }
+
+            else -> Unit
+        }
+    }
+
     private fun drawModifierBirdEffect(
         canvas: Canvas,
         modifier: GameModifier,
         cx: Float,
         cy: Float,
         birdW: Float,
+        birdH: Float,
+        centerX: Float,
+        centerY: Float,
+        ppu: Float,
+        frame: Bitmap,
         clock: Float,
         isHardMode: Boolean,
     ) {
         val speedMul = if (isHardMode) 1.32f else 1.0f
         when (modifier) {
-            GameModifier.MOVING_PIPES -> {
-                val color = 0xFF9F1C
-                val pulse = 1.0f + 0.08f * sin(clock * 6f * speedMul)
-                val r = birdW * 0.68f * pulse
-                solidPaint.color = 0x33FF9F1C
-                canvas.drawCircle(cx, cy, r, solidPaint)
-                strokePaint.color = 0xAAFF9F1C.toInt()
-                strokePaint.strokeWidth = 3f
-                canvas.drawCircle(cx, cy, r, strokePaint)
-
-                // Up / down vertical pixel chevrons flanking the ring
-                val bob = sin(clock * 7f * speedMul) * 5f
-                solidPaint.color = (0xCC shl 24) or color
-                val topY = cy - r - 12f + bob
-                canvas.drawRect(cx - 3f, topY - 4f, cx + 3f, topY, solidPaint)
-                canvas.drawRect(cx - 7f, topY, cx + 7f, topY + 3f, solidPaint)
-                val botY = cy + r + 12f - bob
-                canvas.drawRect(cx - 7f, botY - 3f, cx + 7f, botY, solidPaint)
-                canvas.drawRect(cx - 3f, botY, cx + 3f, botY + 4f, solidPaint)
-            }
-
-            GameModifier.VARIABLE_SPACING -> {
-                val ox = sin(clock * 5.2f * speedMul) * 6f
-                val oy = cos(clock * 4.4f * speedMul) * 4f
-                solidPaint.color = 0x2BFF3DF5
-                canvas.drawCircle(cx - ox, cy + oy, birdW * 0.66f, solidPaint)
-                solidPaint.color = 0x2B00F5FF
-                canvas.drawCircle(cx + ox, cy - oy, birdW * 0.62f, solidPaint)
-                strokePaint.color = 0x99FF3DF5.toInt()
-                strokePaint.strokeWidth = 3f
-                canvas.drawCircle(cx - ox, cy + oy, birdW * 0.66f, strokePaint)
-                strokePaint.color = 0x8800F5FF.toInt()
-                canvas.drawCircle(cx + ox, cy - oy, birdW * 0.62f, strokePaint)
-            }
-
-            GameModifier.STRONG_GRAVITY -> {
-                val pulse = 1.0f + 0.10f * sin(clock * 8f * speedMul)
-                val r = birdW * 0.70f * pulse
-                solidPaint.color = 0x3DFF3B30
-                canvas.drawCircle(cx, cy, r, solidPaint)
-                strokePaint.color = 0xBBFF3B30.toInt()
-                strokePaint.strokeWidth = 4f
-                canvas.drawCircle(cx, cy, r, strokePaint)
-
-                // 4 tiny falling downward red gravity streaks around the bird
-                for (i in 0 until 4) {
-                    val phase = (clock * 2.6f * speedMul + i * 0.25f) % 1f
-                    val sx = cx + (i - 1.5f) * (birdW * 0.42f)
-                    val sy = cy - birdW * 0.45f + phase * birdW * 1.35f
-                    val alpha = ((1f - phase) * 210f).roundToInt().coerceIn(0, 255)
-                    solidPaint.color = (alpha shl 24) or 0xFF5A4E
-                    canvas.drawRect(sx - 2f, sy, sx + 2f, sy + 10f, solidPaint)
-                }
-            }
-
-            GameModifier.LOW_GRAVITY -> {
-                val pulse = 1.0f + 0.10f * sin(clock * 3.8f * speedMul)
-                val r = birdW * 0.74f * pulse
-                solidPaint.color = 0x3DB8A6FF
-                canvas.drawCircle(cx, cy, r, solidPaint)
-                strokePaint.color = 0x99E4DCFF.toInt()
-                strokePaint.strokeWidth = 3f
-                canvas.drawCircle(cx, cy, r, strokePaint)
-
-                // 4 gently rising pale-silver moon dust pixels
-                for (i in 0 until 4) {
-                    val phase = (clock * 1.4f * speedMul + i * 0.25f) % 1f
-                    val sx = cx + (i - 1.5f) * (birdW * 0.42f) + sin(clock * 3f + i) * 5f
-                    val sy = cy + birdW * 0.48f - phase * birdW * 1.35f
-                    val alpha = ((1f - phase) * 215f).roundToInt().coerceIn(0, 255)
-                    solidPaint.color = (alpha shl 24) or 0xF0EEFF
-                    canvas.drawRect(sx - 3f, sy - 3f, sx + 3f, sy + 3f, solidPaint)
-                }
-            }
-
-            GameModifier.TINY_BIRD -> {
-                val pulse = 1.0f + 0.16f * sin(clock * 8.5f * speedMul)
-                val r = (birdW * 0.95f * pulse).coerceAtLeast(26f)
-                solidPaint.color = 0x453BFF9C
-                canvas.drawCircle(cx, cy, r, solidPaint)
-                strokePaint.color = 0xDD3BFF9C.toInt()
-                strokePaint.strokeWidth = 3f
-                canvas.drawCircle(cx, cy, r, strokePaint)
-
-                // 4 cardinal diamond glints so the tiny bird stays crystal clear to track
-                val dist = r + 7f
-                solidPaint.color = 0xE6C8FFE4.toInt()
-                canvas.drawRect(cx - 3f, cy - dist - 3f, cx + 3f, cy - dist + 3f, solidPaint)
-                canvas.drawRect(cx - 3f, cy + dist - 3f, cx + 3f, cy + dist + 3f, solidPaint)
-                canvas.drawRect(cx - dist - 3f, cy - 3f, cx - dist + 3f, cy + 3f, solidPaint)
-                canvas.drawRect(cx + dist - 3f, cy - 3f, cx + dist + 3f, cy + 3f, solidPaint)
-            }
-
-            GameModifier.GIANT_BIRD -> {
-                val pulse = 1.0f + 0.08f * sin(clock * 5.8f * speedMul)
-                val r = birdW * 0.66f * pulse
-                solidPaint.color = 0x3DFF6B2B
-                canvas.drawCircle(cx, cy, r, solidPaint)
-
-                // Expanding shockwave ring
-                val wave = (clock * 1.15f * speedMul) % 1f
-                val waveR = r + wave * birdW * 0.34f
-                val waveAlpha = ((1f - wave) * 185f).roundToInt().coerceIn(0, 255)
-                strokePaint.color = (waveAlpha shl 24) or 0xFFB347
-                strokePaint.strokeWidth = 4f
-                canvas.drawCircle(cx, cy, waveR, strokePaint)
-            }
-
-            GameModifier.TURBO_RUSH -> {
-                val pulse = 1.0f + 0.14f * sin(clock * 12f * speedMul)
-                val r = birdW * 0.68f * pulse
-                solidPaint.color = 0x4DFFAE00
-                canvas.drawCircle(cx, cy, r, solidPaint)
-                strokePaint.color = 0xCCFFF099.toInt()
-                strokePaint.strokeWidth = 3f
-                canvas.drawCircle(cx, cy, r, strokePaint)
-
-                // 3 fiery afterburner streaks trailing behind the bird
-                for (i in 0 until 3) {
-                    val flicker = 0.65f + 0.35f * sin(clock * 22f + i * 2.1f)
-                    val len = birdW * (0.65f + i * 0.24f) * flicker
-                    val sy = cy + (i - 1) * (birdW * 0.20f)
-                    val sx = cx - birdW * 0.42f
-                    solidPaint.color = if (i == 1) 0xD9FFF5B3.toInt() else 0xCCFF8800.toInt()
-                    canvas.drawRect(sx - len, sy - 3f, sx, sy + 3f, solidPaint)
-                }
-            }
-
-            GameModifier.WIND_GUST -> {
-                val r = birdW * 0.72f
-                solidPaint.color = 0x2F7CF7FF
-                canvas.drawCircle(cx, cy, r, solidPaint)
-                strokePaint.color = 0x99A6FAFF.toInt()
-                strokePaint.strokeWidth = 3f
-                canvas.drawCircle(cx, cy, r * (0.94f + 0.08f * sin(clock * 7f)), strokePaint)
-
-                // 3 orbiting wind wisps swirling around the bird
-                for (i in 0 until 3) {
-                    val ang = clock * 4.8f * speedMul + i * 2.0944f
-                    val wx = cx + cos(ang) * (r + 5f)
-                    val wy = cy + sin(ang) * (r * 0.85f + 3f)
-                    solidPaint.color = 0xCCE8FDFF.toInt()
-                    canvas.drawRect(wx - 6f, wy - 2f, wx + 6f, wy + 2f, solidPaint)
-                }
-            }
-
-            GameModifier.GHOST_PIPES -> {
-                val pulse = 1.0f + 0.12f * sin(clock * 3.2f * speedMul)
-                val r = birdW * 0.72f * pulse
-                solidPaint.color = 0x42A855F7
-                canvas.drawCircle(cx, cy, r, solidPaint)
-
-                // 3 slow orbiting spectral violet wisp pixels
-                for (i in 0 until 3) {
-                    val ang = clock * 2.4f * speedMul + i * 2.0944f
-                    val wx = cx + cos(ang) * (r + 4f)
-                    val wy = cy + sin(ang) * (r + 4f)
-                    val tw = 0.55f + 0.45f * sin(clock * 5f + i * 1.7f)
-                    val alpha = (tw * 215f).roundToInt().coerceIn(0, 255)
-                    solidPaint.color = (alpha shl 24) or 0xE9D5FF
-                    canvas.drawRect(wx - 3.5f, wy - 3.5f, wx + 3.5f, wy + 3.5f, solidPaint)
-                }
-            }
-
             GameModifier.DOUBLE_POINTS -> {
-                // Signature glowing yellow-gold circle + inner shimmer ring + 3 orbiting gold stars
+                // ONLY mode with the signature glowing yellow-gold circle around the bird!
                 val auraPulse = 1.0f + 0.14f * sin(clock * 7f * speedMul)
                 val r = birdW * 0.72f * auraPulse
                 solidPaint.color = 0x59FFD447
@@ -785,85 +832,134 @@ class FlappyGameView(
                 }
             }
 
-            GameModifier.TIGHT_SQUEEZE -> {
-                val pulse = 1.0f + 0.06f * sin(clock * 9f * speedMul)
-                val r = birdW * 0.58f * pulse
-                solidPaint.color = 0x33FF2E63
-                canvas.drawCircle(cx, cy, r, solidPaint)
-                strokePaint.color = 0xDDFF2E63.toInt()
-                strokePaint.strokeWidth = 3.5f
-                canvas.drawCircle(cx, cy, r, strokePaint)
-            }
-
-            GameModifier.HYPER_FLAP -> {
-                val pulse = 1.0f + 0.15f * sin(clock * 11f * speedMul)
-                val r = birdW * 0.68f * pulse
-                solidPaint.color = 0x42C8FF00
-                canvas.drawCircle(cx, cy, r, solidPaint)
-                strokePaint.color = 0xC8EEFF80.toInt()
-                strokePaint.strokeWidth = 3f
-                canvas.drawCircle(cx, cy, r, strokePaint)
-
-                // 4 snappy alternating electric-lime pixel sparks
-                val snap = ((clock * 10f * speedMul).toInt() % 2)
-                solidPaint.color = 0xE6F4FFB3.toInt()
+            GameModifier.TURBO_RUSH -> {
+                // Trail ONLY — no glowing circle around the bird!
+                val sx = cx - birdW * 0.42f
                 for (i in 0 until 4) {
-                    val ang = i * 1.5708f + snap * 0.7854f
-                    val sx = cx + cos(ang) * (r + 7f)
-                    val sy = cy + sin(ang) * (r + 7f)
-                    canvas.drawRect(sx - 3f, sy - 3f, sx + 3f, sy + 3f, solidPaint)
+                    val flicker = 0.62f + 0.38f * sin(clock * 24f + i * 1.9f)
+                    val len = birdW * (0.55f + (i % 3) * 0.28f) * flicker
+                    val sy = cy + (i - 1.5f) * (birdH * 0.26f)
+                    solidPaint.color = when (i) {
+                        1, 2 -> 0xE6FFF2A6.toInt()
+                        else -> 0xCCFF8800.toInt()
+                    }
+                    canvas.drawRect(sx - len, sy - 2.5f, sx, sy + 2.5f, solidPaint)
                 }
-            }
-
-            GameModifier.STAIRCASE -> {
-                val pulse = 1.0f + 0.08f * sin(clock * 5.2f * speedMul)
-                val r = birdW * 0.68f * pulse
-                solidPaint.color = 0x383B82F6
-                canvas.drawCircle(cx, cy, r, solidPaint)
-                strokePaint.color = 0xB893C5FD.toInt()
-                strokePaint.strokeWidth = 3f
-                canvas.drawCircle(cx, cy, r, strokePaint)
-
-                // Subtle stepped pixel chevron trail behind the bird
-                for (i in 1..3) {
-                    val alpha = (210 - i * 48).coerceIn(40, 220)
-                    solidPaint.color = (alpha shl 24) or 0x60A5FA
-                    val tx = cx - r - i * 11f
-                    val ty = cy + (i - 2) * 8f
-                    canvas.drawRect(tx - 5f, ty - 3f, tx + 5f, ty + 3f, solidPaint)
+                // Tiny hot spark pixels trailing past the streaks
+                for (i in 0 until 3) {
+                    val p = (clock * 4.5f * speedMul + i * 0.33f) % 1f
+                    val px = sx - birdW * (0.55f + p * 0.95f)
+                    val py = cy + sin(clock * 14f + i * 2.6f) * (birdH * 0.38f)
+                    val a = ((1f - p) * 225f).roundToInt().coerceIn(0, 255)
+                    solidPaint.color = (a shl 24) or 0xFFD966
+                    canvas.drawRect(px - 2.5f, py - 2.5f, px + 2.5f, py + 2.5f, solidPaint)
                 }
-            }
-
-            GameModifier.PULSE_GAPS -> {
-                val breath = 0.5f + 0.5f * sin(clock * engine.pulseGapFrequency)
-                val rOuter = birdW * (0.64f + 0.24f * breath)
-                val rInner = birdW * (0.50f + 0.14f * (1f - breath))
-                solidPaint.color = 0x3814F195
-                canvas.drawCircle(cx, cy, rOuter, solidPaint)
-                strokePaint.color = 0xCC14F195.toInt()
-                strokePaint.strokeWidth = 3.5f
-                canvas.drawCircle(cx, cy, rOuter, strokePaint)
-                strokePaint.color = 0x99B3FFE0.toInt()
-                strokePaint.strokeWidth = 2.5f
-                canvas.drawCircle(cx, cy, rInner, strokePaint)
             }
 
             GameModifier.SLOW_MOTION -> {
-                val r = birdW * 0.72f
-                solidPaint.color = 0x385CE1FF
-                canvas.drawCircle(cx, cy, r, solidPaint)
-                strokePaint.color = 0xAA5CE1FF.toInt()
-                strokePaint.strokeWidth = 3f
-                canvas.drawCircle(cx, cy, r, strokePaint)
-
-                // Slow-orbiting chrono clock-tick dot around the bird
-                val ang = clock * 1.4f * speedMul
-                val tx = cx + cos(ang) * r
-                val ty = cy + sin(ang) * r
-                solidPaint.color = 0xF0E6FAFF.toInt()
-                canvas.drawRect(tx - 4f, ty - 4f, tx + 4f, ty + 4f, solidPaint)
+                // Translucent cyan hologram afterimages trailing behind the bird (no circle aura)
+                val maxEchoes = echoCount.coerceAtMost(3)
+                for (i in maxEchoes - 1 downTo 0) {
+                    val ex = centerX + echoX[i] * ppu
+                    val ey = centerY - echoY[i] * ppu
+                    val alpha = when (i) {
+                        0 -> 115
+                        1 -> 75
+                        else -> 40
+                    }
+                    echoPaint.alpha = alpha
+                    dstRect.set(
+                        (ex - birdW * 0.5f).roundToInt(),
+                        (ey - birdH * 0.5f).roundToInt(),
+                        (ex + birdW * 0.5f).roundToInt(),
+                        (ey + birdH * 0.5f).roundToInt(),
+                    )
+                    canvas.save()
+                    canvas.rotate(echoTilt[i], ex, ey)
+                    canvas.drawBitmap(frame, null, dstRect, echoPaint)
+                    canvas.restore()
+                }
             }
 
+            GameModifier.TINY_BIRD -> {
+                // Crisp neon-mint corner target brackets framing the tiny bird (no circle glow)
+                val pad = (birdW * 0.72f).coerceAtLeast(18f)
+                val arm = 9f
+                val th = 3f
+                solidPaint.color = 0xE63BFF9C.toInt()
+                // Top-left
+                canvas.drawRect(cx - pad, cy - pad, cx - pad + arm, cy - pad + th, solidPaint)
+                canvas.drawRect(cx - pad, cy - pad, cx - pad + th, cy - pad + arm, solidPaint)
+                // Top-right
+                canvas.drawRect(cx + pad - arm, cy - pad, cx + pad, cy - pad + th, solidPaint)
+                canvas.drawRect(cx + pad - th, cy - pad, cx + pad, cy - pad + arm, solidPaint)
+                // Bottom-left
+                canvas.drawRect(cx - pad, cy + pad - th, cx - pad + arm, cy + pad, solidPaint)
+                canvas.drawRect(cx - pad, cy + pad - arm, cx - pad + th, cy + pad, solidPaint)
+                // Bottom-right
+                canvas.drawRect(cx + pad - arm, cy + pad - th, cx + pad, cy + pad, solidPaint)
+                canvas.drawRect(cx + pad - th, cy + pad - arm, cx + pad, cy + pad, solidPaint)
+            }
+
+            GameModifier.GIANT_BIRD -> {
+                // Flap-triggered expanding orange-gold air-thump shockwave (no constant aura!)
+                if (modeFlapPulseTimer > 0f) {
+                    val t = 1f - (modeFlapPulseTimer / GIANT_FLAP_PULSE_DURATION).coerceIn(0f, 1f)
+                    val waveR = birdW * (0.48f + t * 0.62f)
+                    val waveAlpha = ((1f - t) * 205f).roundToInt().coerceIn(0, 255)
+                    strokePaint.color = (waveAlpha shl 24) or 0xFF9F43
+                    strokePaint.strokeWidth = 4.5f * (1f - t * 0.4f)
+                    canvas.drawCircle(cx, cy, waveR, strokePaint)
+
+                    // 2 short downward air-burst dashes under the heavy wings
+                    val burstY = cy + birdH * 0.62f + t * 18f
+                    solidPaint.color = ((waveAlpha * 0.85f).roundToInt() shl 24) or 0xFFD99A
+                    canvas.drawRect(cx - birdW * 0.34f, burstY, cx - birdW * 0.14f, burstY + 4f, solidPaint)
+                    canvas.drawRect(cx + birdW * 0.14f, burstY, cx + birdW * 0.34f, burstY + 4f, solidPaint)
+                }
+            }
+
+            GameModifier.HYPER_FLAP -> {
+                // Flap-triggered volt-lime wing-spark bolts radiating outward (no constant aura!)
+                if (modeFlapPulseTimer > 0f) {
+                    val t = 1f - (modeFlapPulseTimer / HYPER_FLAP_SPARK_DURATION).coerceIn(0f, 1f)
+                    val a = ((1f - t) * 240f).roundToInt().coerceIn(0, 255)
+                    val dist = birdW * (0.46f + t * 0.48f)
+                    solidPaint.color = (a shl 24) or 0xE2FF4D
+                    for (i in 0 until 4) {
+                        val ang = i * 1.5708f + 0.7854f
+                        val bx = cx + cos(ang) * dist
+                        val by = cy + sin(ang) * dist
+                        canvas.drawRect(bx - 4f, by - 4f, bx + 4f, by + 4f, solidPaint)
+                        val bx2 = cx + cos(ang) * (dist + 7f)
+                        val by2 = cy + sin(ang) * (dist + 7f)
+                        solidPaint.color = ((a * 0.75f).roundToInt() shl 24) or 0xFFFFFF
+                        canvas.drawRect(bx2 - 2f, by2 - 2f, bx2 + 2f, by2 + 2f, solidPaint)
+                        solidPaint.color = (a shl 24) or 0xE2FF4D
+                    }
+                }
+            }
+
+            GameModifier.STRONG_GRAVITY -> {
+                // Subtle 2 tiny crimson pressure lines just beneath the bird when falling fast
+                if (engine.birdVelocityY < -1.5f) {
+                    val fallFactor = ((-engine.birdVelocityY - 1.5f) / 6f).coerceIn(0.2f, 1f)
+                    val a = (fallFactor * 185f).roundToInt().coerceIn(0, 255)
+                    val len = 10f + fallFactor * 12f
+                    solidPaint.color = (a shl 24) or 0xFF5A4E
+                    canvas.drawRect(cx - birdW * 0.24f, cy + birdH * 0.52f, cx - birdW * 0.24f + 3f, cy + birdH * 0.52f + len, solidPaint)
+                    canvas.drawRect(cx + birdW * 0.24f - 3f, cy + birdH * 0.52f, cx + birdW * 0.24f, cy + birdH * 0.52f + len, solidPaint)
+                }
+            }
+
+            GameModifier.MOVING_PIPES,
+            GameModifier.VARIABLE_SPACING,
+            GameModifier.LOW_GRAVITY,
+            GameModifier.WIND_GUST,
+            GameModifier.GHOST_PIPES,
+            GameModifier.TIGHT_SQUEEZE,
+            GameModifier.STAIRCASE,
+            GameModifier.PULSE_GAPS,
             GameModifier.NONE -> Unit
         }
     }
@@ -925,6 +1021,9 @@ class FlappyGameView(
             GameModifier.LOW_GRAVITY -> {
                 val alpha = (((0.38f + 0.20f * sin(clock * 2.8f * speedMul)) * 255f).roundToInt() + hardBoost).coerceIn(45, 195)
                 drawLayeredBorderGlow(canvas, w, h, 0xB8A6FF, alpha, outerStroke = 20f, innerStroke = 5f)
+                // Soft lunar top-edge highlight band
+                solidPaint.color = ((alpha * 0.42f).roundToInt().coerceIn(0, 255) shl 24) or 0xE4DCFF
+                canvas.drawRect(0f, 0f, w, 14f, solidPaint)
             }
 
             GameModifier.TINY_BIRD -> {
@@ -1045,6 +1144,14 @@ class FlappyGameView(
             GameModifier.SLOW_MOTION -> {
                 val pulseAlpha = (((0.38f + 0.25f * sin(clock * 4f * speedMul)) * 255f).roundToInt() + hardBoost).coerceIn(50, 205)
                 drawLayeredBorderGlow(canvas, w, h, 0x5CE1FF, pulseAlpha, outerStroke = 20f, innerStroke = 7f)
+                // Crisp chrono corner tick marks
+                val tickLen = 22f
+                val th = 5f
+                solidPaint.color = (pulseAlpha shl 24) or 0xD6F7FF
+                canvas.drawRect(14f, 14f, 14f + tickLen, 14f + th, solidPaint)
+                canvas.drawRect(w - 14f - tickLen, 14f, w - 14f, 14f + th, solidPaint)
+                canvas.drawRect(14f, h - 14f - th, 14f + tickLen, h - 14f, solidPaint)
+                canvas.drawRect(w - 14f - tickLen, h - 14f - th, w - 14f, h - 14f, solidPaint)
             }
 
             GameModifier.NONE -> Unit
@@ -1242,11 +1349,19 @@ class FlappyGameView(
         if (engine.phase == GamePhase.MENU || engine.phase == GamePhase.COUNTDOWN) {
             groundSquashTimer = 0f
             groundCrackTimer = 0f
+            modeFlapPulseTimer = 0f
+            echoCount = 0
+            echoSampleTimer = 0f
         }
 
         // Detect new flap -> spawn 5 soft feather/air-puff pixels behind bird
         if (engine.flapEventId != lastFlapEventId) {
             lastFlapEventId = engine.flapEventId
+            when (engine.activeModifier) {
+                GameModifier.GIANT_BIRD -> modeFlapPulseTimer = GIANT_FLAP_PULSE_DURATION
+                GameModifier.HYPER_FLAP -> modeFlapPulseTimer = HYPER_FLAP_SPARK_DURATION
+                else -> Unit
+            }
             for (i in 0 until 5) {
                 val p = nextJuiceParticle()
                 p.x = engine.birdX - 0.18f - (i % 3) * 0.08f
@@ -1339,6 +1454,28 @@ class FlappyGameView(
         if (groundCrackTimer > 0f) {
             groundCrackTimer = (groundCrackTimer - dt).coerceAtLeast(0f)
         }
+        if (modeFlapPulseTimer > 0f) {
+            modeFlapPulseTimer = (modeFlapPulseTimer - dt).coerceAtLeast(0f)
+        }
+
+        if (engine.phase == GamePhase.PLAYING && engine.activeModifier == GameModifier.SLOW_MOTION) {
+            echoSampleTimer += dt
+            if (echoSampleTimer >= 0.045f) {
+                echoSampleTimer = 0f
+                for (i in 3 downTo 1) {
+                    echoX[i] = echoX[i - 1]
+                    echoY[i] = echoY[i - 1]
+                    echoTilt[i] = echoTilt[i - 1]
+                }
+                echoX[0] = engine.birdX
+                echoY[0] = engine.birdY
+                echoTilt[0] = birdTiltDeg
+                echoCount = (echoCount + 1).coerceAtMost(4)
+            }
+        } else {
+            echoCount = 0
+            echoSampleTimer = 0f
+        }
 
         for (i in juiceParticles.indices) {
             val p = juiceParticles[i]
@@ -1393,5 +1530,7 @@ class FlappyGameView(
         private const val SHAKE_DURATION = 0.22f
         private const val GROUND_SQUASH_DURATION = 0.36f
         private const val GROUND_CRACK_DURATION = 1.8f
+        private const val GIANT_FLAP_PULSE_DURATION = 0.32f
+        private const val HYPER_FLAP_SPARK_DURATION = 0.18f
     }
 }
