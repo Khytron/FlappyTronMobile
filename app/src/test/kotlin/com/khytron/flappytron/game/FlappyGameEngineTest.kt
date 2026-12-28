@@ -493,7 +493,7 @@ class FlappyGameEngineTest {
         assertEquals(FlappyGameEngine.HARD_MAX_HINTS_PER_RUN, engine.hintsRemaining)
 
         engine.startGame(withInitialFlap = false)
-        assertEquals(1.2f, engine.speedMultiplier, 0.001f)
+        assertEquals(1.0f, engine.speedMultiplier, 0.001f)
         assertEquals(1, engine.hintsRemaining)
 
         // Advance until first pipe spawns and verify tighter gap
@@ -617,5 +617,100 @@ class FlappyGameEngineTest {
         assertTrue(engine.usedCheatThisRun)
         engine.returnToMenu()
         assertFalse(engine.usedCheatThisRun)
+    }
+
+    @Test
+    fun hardModeSpeedCurveStartsAtOneAndIncrementsByZeroPointTwoEveryTenPipesUpToTwoPointFour() {
+        val engine = FlappyGameEngine(initialHighScore = 100, random = Random(101))
+        assertTrue(engine.setHardMode(true))
+        engine.startGame(withInitialFlap = false)
+        assertEquals(1.0f, engine.speedMultiplier, 0.001f)
+
+        autopilotToPipes(engine, 10)
+        assertEquals(1.2f, engine.speedMultiplier, 0.001f)
+
+        autopilotToPipes(engine, 20)
+        assertEquals(1.4f, engine.speedMultiplier, 0.001f)
+
+        autopilotToPipes(engine, 30)
+        assertEquals(1.6f, engine.speedMultiplier, 0.001f)
+
+        autopilotToPipes(engine, 70, maxSteps = 30000)
+        assertEquals(2.4f, engine.speedMultiplier, 0.001f)
+
+        autopilotToPipes(engine, 80, maxSteps = 35000)
+        assertEquals(2.4f, engine.speedMultiplier, 0.001f)
+    }
+
+    @Test
+    fun hardModeGhostPipesStayInvisibleLongerThanNormal() {
+        // Normal mode: invisible window is 1.80s .. 2.10s (0.30s)
+        assertEquals(0, FlappyGameEngine.computeGhostPipeAlpha(1.85f, 0f, hardMode = false))
+        assertTrue(FlappyGameEngine.computeGhostPipeAlpha(2.15f, 0f, hardMode = false) > 0)
+
+        // Hard mode: invisible window is 1.40s .. 1.95s (0.55s)
+        assertEquals(0, FlappyGameEngine.computeGhostPipeAlpha(1.42f, 0f, hardMode = true))
+        assertEquals(0, FlappyGameEngine.computeGhostPipeAlpha(1.68f, 0f, hardMode = true))
+        assertEquals(0, FlappyGameEngine.computeGhostPipeAlpha(1.93f, 0f, hardMode = true))
+        assertTrue(FlappyGameEngine.computeGhostPipeAlpha(2.00f, 0f, hardMode = true) > 0)
+    }
+
+    @Test
+    fun hardModeIntensifiesGameModifiersAndTurboRushNeverSlowsDown() {
+        val normalEngine = FlappyGameEngine(initialHighScore = 100, random = Random(202))
+        val hardEngine = FlappyGameEngine(initialHighScore = 100, random = Random(202))
+        assertTrue(hardEngine.setHardMode(true))
+
+        normalEngine.startGame(withInitialFlap = false)
+        hardEngine.startGame(withInitialFlap = false)
+
+        // STRONG_GRAVITY
+        normalEngine.setActiveModifierForTest(GameModifier.STRONG_GRAVITY)
+        hardEngine.setActiveModifierForTest(GameModifier.STRONG_GRAVITY)
+        assertTrue(hardEngine.effectiveGravity < normalEngine.effectiveGravity)
+        assertTrue(hardEngine.effectiveFlapVelocity > normalEngine.effectiveFlapVelocity)
+
+        // LOW_GRAVITY (even floatier in Hard Mode)
+        normalEngine.setActiveModifierForTest(GameModifier.LOW_GRAVITY)
+        hardEngine.setActiveModifierForTest(GameModifier.LOW_GRAVITY)
+        assertTrue(hardEngine.effectiveGravity > normalEngine.effectiveGravity)
+
+        // TINY_BIRD & GIANT_BIRD
+        normalEngine.setActiveModifierForTest(GameModifier.TINY_BIRD)
+        hardEngine.setActiveModifierForTest(GameModifier.TINY_BIRD)
+        assertTrue(hardEngine.effectiveBirdScale < normalEngine.effectiveBirdScale)
+
+        normalEngine.setActiveModifierForTest(GameModifier.GIANT_BIRD)
+        hardEngine.setActiveModifierForTest(GameModifier.GIANT_BIRD)
+        assertTrue(hardEngine.effectiveBirdScale > normalEngine.effectiveBirdScale)
+
+        // HYPER_FLAP
+        normalEngine.setActiveModifierForTest(GameModifier.HYPER_FLAP)
+        hardEngine.setActiveModifierForTest(GameModifier.HYPER_FLAP)
+        assertTrue(hardEngine.effectiveGravity < normalEngine.effectiveGravity)
+        assertTrue(hardEngine.effectiveFlapVelocity > normalEngine.effectiveFlapVelocity)
+
+        // TURBO_RUSH at max base speed (2.4x) must speed UP, never slow down
+        hardEngine.setSpeedMultiplierForTest(2.4f)
+        hardEngine.setActiveModifierForTest(GameModifier.TURBO_RUSH)
+        assertTrue(hardEngine.effectiveSpeedMultiplier > 2.4f)
+
+        // DOUBLE_POINTS adds golden greed speed-up in Hard Mode
+        normalEngine.setSpeedMultiplierForTest(1.0f)
+        hardEngine.setSpeedMultiplierForTest(1.0f)
+        normalEngine.setActiveModifierForTest(GameModifier.DOUBLE_POINTS)
+        hardEngine.setActiveModifierForTest(GameModifier.DOUBLE_POINTS)
+        assertTrue(hardEngine.effectiveSpeedMultiplier > normalEngine.effectiveSpeedMultiplier)
+
+        // TIGHT_SQUEEZE gives no slowdown relief in Hard Mode
+        normalEngine.setSpeedMultiplierForTest(1.6f)
+        hardEngine.setSpeedMultiplierForTest(1.6f)
+        normalEngine.setActiveModifierForTest(GameModifier.TIGHT_SQUEEZE)
+        hardEngine.setActiveModifierForTest(GameModifier.TIGHT_SQUEEZE)
+        assertEquals(1.6f, hardEngine.effectiveSpeedMultiplier, 0.001f)
+        assertTrue(hardEngine.effectiveSpeedMultiplier > normalEngine.effectiveSpeedMultiplier)
+
+        // PULSE_GAPS breathes faster in Hard Mode
+        assertTrue(hardEngine.pulseGapFrequency > normalEngine.pulseGapFrequency)
     }
 }

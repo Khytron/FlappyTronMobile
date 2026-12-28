@@ -128,9 +128,10 @@ class FlappyGameEngine(
 
         // Optional Hard Mode tuning (unlocked at PB 100+)
         const val HARD_MODE_UNLOCK_PB = 100
-        const val HARD_START_SPEED_MULTIPLIER = 1.2f
-        const val HARD_MAX_SPEED_MULTIPLIER = 2.0f
-        const val HARD_PIPES_PER_SPEED_BUFF = 8
+        const val HARD_START_SPEED_MULTIPLIER = 1.0f
+        const val HARD_SPEED_MULTIPLIER_STEP = 0.2f
+        const val HARD_MAX_SPEED_MULTIPLIER = 2.4f
+        const val HARD_PIPES_PER_SPEED_BUFF = 10
         const val HARD_PIPES_PER_MODIFIER = 10
         const val HARD_MODIFIER_MIN_DURATION_PIPES = 6
         const val HARD_MODIFIER_MAX_DURATION_PIPES = 11
@@ -145,7 +146,7 @@ class FlappyGameEngine(
         const val MODIFIER_WARNING_DURATION = 1.1f
         const val MAX_DELTA_TIME = 0.033f
 
-        // Ghost Pipes timing: solid hold -> 1.0s gradual fade-out -> 0.3s fully invisible -> 0.7s fade-in
+        // Ghost Pipes timing: solid hold -> gradual fade-out -> fully invisible -> fade-in
         const val GHOST_SOLID_DURATION = 0.8f
         const val GHOST_FADE_OUT_DURATION = 1.0f
         const val GHOST_INVISIBLE_DURATION = 0.3f
@@ -153,16 +154,33 @@ class FlappyGameEngine(
         const val GHOST_CYCLE_DURATION =
             GHOST_SOLID_DURATION + GHOST_FADE_OUT_DURATION + GHOST_INVISIBLE_DURATION + GHOST_FADE_IN_DURATION
 
-        fun computeGhostPipeAlpha(clockSeconds: Float, phaseOffset: Float): Int {
-            val raw = (clockSeconds + phaseOffset) % GHOST_CYCLE_DURATION
-            val t = (raw + GHOST_CYCLE_DURATION) % GHOST_CYCLE_DURATION
-            val fadeInStart = GHOST_SOLID_DURATION + GHOST_FADE_OUT_DURATION + GHOST_INVISIBLE_DURATION
+        const val HARD_GHOST_SOLID_DURATION = 0.55f
+        const val HARD_GHOST_FADE_OUT_DURATION = 0.85f
+        const val HARD_GHOST_INVISIBLE_DURATION = 0.55f
+        const val HARD_GHOST_FADE_IN_DURATION = 0.60f
+        const val HARD_GHOST_CYCLE_DURATION =
+            HARD_GHOST_SOLID_DURATION + HARD_GHOST_FADE_OUT_DURATION + HARD_GHOST_INVISIBLE_DURATION + HARD_GHOST_FADE_IN_DURATION
+
+        fun computeGhostPipeAlpha(
+            clockSeconds: Float,
+            phaseOffset: Float,
+            hardMode: Boolean = false,
+        ): Int {
+            val solid = if (hardMode) HARD_GHOST_SOLID_DURATION else GHOST_SOLID_DURATION
+            val fadeOut = if (hardMode) HARD_GHOST_FADE_OUT_DURATION else GHOST_FADE_OUT_DURATION
+            val invisible = if (hardMode) HARD_GHOST_INVISIBLE_DURATION else GHOST_INVISIBLE_DURATION
+            val fadeIn = if (hardMode) HARD_GHOST_FADE_IN_DURATION else GHOST_FADE_IN_DURATION
+            val cycle = if (hardMode) HARD_GHOST_CYCLE_DURATION else GHOST_CYCLE_DURATION
+
+            val raw = (clockSeconds + phaseOffset) % cycle
+            val t = (raw + cycle) % cycle
+            val fadeInStart = solid + fadeOut + invisible
             val norm = when {
-                t < GHOST_SOLID_DURATION -> 1f
-                t < GHOST_SOLID_DURATION + GHOST_FADE_OUT_DURATION ->
-                    1f - (t - GHOST_SOLID_DURATION) / GHOST_FADE_OUT_DURATION
+                t < solid -> 1f
+                t < solid + fadeOut ->
+                    1f - (t - solid) / fadeOut
                 t < fadeInStart -> 0f
-                else -> (t - fadeInStart) / GHOST_FADE_IN_DURATION
+                else -> (t - fadeInStart) / fadeIn
             }
             return (norm.coerceIn(0f, 1f) * 255f).toInt()
         }
@@ -285,9 +303,26 @@ class FlappyGameEngine(
         get() = if (worldWidth >= 10f) 5.0f else 3.8f
     val effectiveSpeedMultiplier: Float
         get() = when (activeModifier) {
-            GameModifier.TURBO_RUSH -> min(1.95f, speedMultiplier + 0.25f)
-            GameModifier.TIGHT_SQUEEZE -> max(1.0f, speedMultiplier * 0.90f)
-            GameModifier.SLOW_MOTION -> max(0.75f, speedMultiplier * 0.72f)
+            GameModifier.TURBO_RUSH -> if (hardMode) {
+                min(2.75f, speedMultiplier + 0.35f)
+            } else {
+                min(1.95f, speedMultiplier + 0.25f)
+            }
+            GameModifier.TIGHT_SQUEEZE -> if (hardMode) {
+                speedMultiplier
+            } else {
+                max(1.0f, speedMultiplier * 0.90f)
+            }
+            GameModifier.SLOW_MOTION -> if (hardMode) {
+                max(0.85f, speedMultiplier * 0.80f)
+            } else {
+                max(0.75f, speedMultiplier * 0.72f)
+            }
+            GameModifier.DOUBLE_POINTS -> if (hardMode) {
+                min(2.60f, speedMultiplier + 0.15f)
+            } else {
+                speedMultiplier
+            }
             else -> speedMultiplier
         }
     val currentPipeSpeed: Float
@@ -312,9 +347,16 @@ class FlappyGameEngine(
     var modeClockSeconds: Float = 0f
         private set
 
+    val pulseGapFrequency: Float
+        get() = if (hardMode) 3.1f else 2.3f
+
     val currentWindForce: Float
         get() = if (activeModifier == GameModifier.WIND_GUST) {
-            sin(modeClockSeconds * 1.9f) * 3.8f
+            if (hardMode) {
+                sin(modeClockSeconds * 2.5f) * 5.6f
+            } else {
+                sin(modeClockSeconds * 1.9f) * 3.8f
+            }
         } else {
             0f
         }
@@ -373,8 +415,8 @@ class FlappyGameEngine(
 
     val effectiveBirdScale: Float
         get() = when (activeModifier) {
-            GameModifier.TINY_BIRD -> TINY_BIRD_SCALE
-            GameModifier.GIANT_BIRD -> GIANT_BIRD_SCALE
+            GameModifier.TINY_BIRD -> if (hardMode) 0.54f else TINY_BIRD_SCALE
+            GameModifier.GIANT_BIRD -> if (hardMode) 1.54f else GIANT_BIRD_SCALE
             else -> 1.0f
         }
 
@@ -383,19 +425,19 @@ class FlappyGameEngine(
 
     val effectiveGravity: Float
         get() = when (activeModifier) {
-            GameModifier.STRONG_GRAVITY -> BASE_GRAVITY * 1.60f // -19.2
-            GameModifier.LOW_GRAVITY -> BASE_GRAVITY * 0.65f    // -7.8
-            GameModifier.HYPER_FLAP -> BASE_GRAVITY * 1.32f     // -15.8
-            GameModifier.SLOW_MOTION -> BASE_GRAVITY * 0.78f    // -9.36 (bullet-time float)
+            GameModifier.STRONG_GRAVITY -> if (hardMode) BASE_GRAVITY * 1.92f else BASE_GRAVITY * 1.60f
+            GameModifier.LOW_GRAVITY -> if (hardMode) BASE_GRAVITY * 0.48f else BASE_GRAVITY * 0.65f
+            GameModifier.HYPER_FLAP -> if (hardMode) BASE_GRAVITY * 1.58f else BASE_GRAVITY * 1.32f
+            GameModifier.SLOW_MOTION -> if (hardMode) BASE_GRAVITY * 0.84f else BASE_GRAVITY * 0.78f
             else -> BASE_GRAVITY
         }
 
     val effectiveFlapVelocity: Float
         get() = when (activeModifier) {
-            GameModifier.STRONG_GRAVITY -> BASE_FLAP_VELOCITY * 1.28f // +6.4
-            GameModifier.LOW_GRAVITY -> BASE_FLAP_VELOCITY * 0.80f    // +4.0
-            GameModifier.HYPER_FLAP -> BASE_FLAP_VELOCITY * 1.34f     // +6.7
-            GameModifier.SLOW_MOTION -> BASE_FLAP_VELOCITY * 0.88f    // +4.4
+            GameModifier.STRONG_GRAVITY -> if (hardMode) BASE_FLAP_VELOCITY * 1.42f else BASE_FLAP_VELOCITY * 1.28f
+            GameModifier.LOW_GRAVITY -> if (hardMode) BASE_FLAP_VELOCITY * 0.72f else BASE_FLAP_VELOCITY * 0.80f
+            GameModifier.HYPER_FLAP -> if (hardMode) BASE_FLAP_VELOCITY * 1.52f else BASE_FLAP_VELOCITY * 1.34f
+            GameModifier.SLOW_MOTION -> if (hardMode) BASE_FLAP_VELOCITY * 0.90f else BASE_FLAP_VELOCITY * 0.88f
             else -> BASE_FLAP_VELOCITY
         }
 
@@ -408,8 +450,13 @@ class FlappyGameEngine(
     private fun rollNextSpawnInterval(): Float {
         val base = computeBaseSpawnInterval()
         return if (activeModifier == GameModifier.VARIABLE_SPACING) {
-            val factor = 0.78f + random.nextFloat() * 0.68f
-            base * factor
+            if (hardMode) {
+                val factor = 0.64f + random.nextFloat() * 0.88f
+                (base * factor).coerceAtLeast(0.62f)
+            } else {
+                val factor = 0.78f + random.nextFloat() * 0.68f
+                base * factor
+            }
         } else {
             base
         }
@@ -453,7 +500,7 @@ class FlappyGameEngine(
         isNewHighScore = false
         usedCheatThisRun = false
         runQuestionDeck.clear()
-        hintsRemaining = MAX_HINTS_PER_RUN
+        hintsRemaining = currentMaxHintsPerRun
         isCurrentQuestionHintUnlocked = false
         immune = false
         immuneTimer = 0f
@@ -744,8 +791,12 @@ class FlappyGameEngine(
 
             // Smooth breathing gaps during PULSE_GAPS (expands & contracts symmetrically)
             if (pulseGaps) {
-                val breath = sin(modeClockSeconds * 2.3f + pipe.ghostPhase)
-                pipe.gapClearance = (pipe.baseGapClearance + breath * 0.42f).coerceIn(2.05f, 3.05f)
+                val breath = sin(modeClockSeconds * pulseGapFrequency + pipe.ghostPhase)
+                pipe.gapClearance = if (hardMode) {
+                    (pipe.baseGapClearance + breath * 0.56f).coerceIn(1.78f, 2.90f)
+                } else {
+                    (pipe.baseGapClearance + breath * 0.42f).coerceIn(2.05f, 3.05f)
+                }
             }
 
             if (!pipe.scored && pipe.x <= birdX) {
@@ -770,9 +821,10 @@ class FlappyGameEngine(
         val modMinDur = if (hardMode) HARD_MODIFIER_MIN_DURATION_PIPES else MODIFIER_MIN_DURATION_PIPES
         val modMaxDur = if (hardMode) HARD_MODIFIER_MAX_DURATION_PIPES else MODIFIER_MAX_DURATION_PIPES
 
-        // 1. Speed increments by +0.1x (every 10 pipes up to 1.7x; Hard Mode every 8 pipes up to 2.0x)
+        // 1. Speed increments every 10 pipes (+0.1x up to 1.7x; Hard Mode +0.2x up to 2.4x)
+        val speedStep = if (hardMode) HARD_SPEED_MULTIPLIER_STEP else SPEED_MULTIPLIER_STEP
         if (totalPipes % speedStepPipes == 0 && speedMultiplier < maxSpeed - 0.001f) {
-            speedMultiplier = min(maxSpeed, round((speedMultiplier + SPEED_MULTIPLIER_STEP) * 10f) / 10f)
+            speedMultiplier = min(maxSpeed, round((speedMultiplier + speedStep) * 10f) / 10f)
             speedIncreased = true
         }
 
@@ -823,16 +875,26 @@ class FlappyGameEngine(
         val spawnX = (worldWidth / 2f) + PIPE_WIDTH * 1.2f
 
         val baseGap = when (activeModifier) {
-            GameModifier.MOVING_PIPES -> INITIAL_GAP_CLEARANCE + 0.24f
-            GameModifier.GIANT_BIRD -> INITIAL_GAP_CLEARANCE + 0.38f
-            GameModifier.TURBO_RUSH -> INITIAL_GAP_CLEARANCE + 0.22f
-            GameModifier.WIND_GUST -> INITIAL_GAP_CLEARANCE + 0.16f
-            GameModifier.HYPER_FLAP -> INITIAL_GAP_CLEARANCE + 0.20f
-            GameModifier.PULSE_GAPS -> INITIAL_GAP_CLEARANCE + 0.22f
-            GameModifier.TIGHT_SQUEEZE -> INITIAL_GAP_CLEARANCE - 0.26f
+            GameModifier.MOVING_PIPES -> INITIAL_GAP_CLEARANCE + if (hardMode) 0.12f else 0.24f
+            GameModifier.GIANT_BIRD -> INITIAL_GAP_CLEARANCE + if (hardMode) 0.30f else 0.38f
+            GameModifier.TINY_BIRD -> INITIAL_GAP_CLEARANCE + if (hardMode) -0.28f else 0f
+            GameModifier.TURBO_RUSH -> INITIAL_GAP_CLEARANCE + if (hardMode) 0.10f else 0.22f
+            GameModifier.WIND_GUST -> INITIAL_GAP_CLEARANCE + if (hardMode) 0.08f else 0.16f
+            GameModifier.HYPER_FLAP -> INITIAL_GAP_CLEARANCE + if (hardMode) 0.10f else 0.20f
+            GameModifier.PULSE_GAPS -> INITIAL_GAP_CLEARANCE + if (hardMode) 0.14f else 0.22f
+            GameModifier.TIGHT_SQUEEZE -> INITIAL_GAP_CLEARANCE + if (hardMode) -0.34f else -0.26f
+            GameModifier.DOUBLE_POINTS -> INITIAL_GAP_CLEARANCE + if (hardMode) -0.12f else 0f
+            GameModifier.SLOW_MOTION -> INITIAL_GAP_CLEARANCE + if (hardMode) -0.18f else 0f
             else -> INITIAL_GAP_CLEARANCE
         }
-        val gap = if (hardMode) (baseGap - HARD_GAP_PENALTY).coerceAtLeast(1.88f) else baseGap
+        val minHardGap = when (activeModifier) {
+            GameModifier.TINY_BIRD -> 1.62f
+            GameModifier.TIGHT_SQUEEZE -> 1.72f
+            GameModifier.SLOW_MOTION -> 1.78f
+            GameModifier.GIANT_BIRD -> 2.15f
+            else -> 1.88f
+        }
+        val gap = if (hardMode) (baseGap - HARD_GAP_PENALTY).coerceAtLeast(minHardGap) else baseGap
 
         val safeMinY = GROUND_TOP_Y + gap / 2f + 0.65f
         val safeMaxY = 2.75f
@@ -852,13 +914,25 @@ class FlappyGameEngine(
                 val fastBand = !lastMovingPipeFast
                 lastMovingPipeFast = fastBand
 
-                maxSpd = if (fastBand) {
-                    1.50f + random.nextFloat() * 0.55f // 1.50 .. 2.05 units/s
+                maxSpd = if (hardMode) {
+                    if (fastBand) {
+                        1.90f + random.nextFloat() * 0.65f // 1.90 .. 2.55 units/s
+                    } else {
+                        1.15f + random.nextFloat() * 0.50f // 1.15 .. 1.65 units/s
+                    }
                 } else {
-                    0.85f + random.nextFloat() * 0.45f // 0.85 .. 1.30 units/s
+                    if (fastBand) {
+                        1.50f + random.nextFloat() * 0.55f // 1.50 .. 2.05 units/s
+                    } else {
+                        0.85f + random.nextFloat() * 0.45f // 0.85 .. 1.30 units/s
+                    }
                 }
-                accel = maxSpd * (2.2f + random.nextFloat() * 0.6f)
-                val span = 1.2f + random.nextFloat() * 1.3f
+                accel = maxSpd * ((if (hardMode) 2.7f else 2.2f) + random.nextFloat() * 0.6f)
+                val span = if (hardMode) {
+                    1.45f + random.nextFloat() * 1.20f
+                } else {
+                    1.2f + random.nextFloat() * 1.3f
+                }
                 val center = -0.7f + random.nextFloat() * 1.6f
                 minBounce = (center - span / 2f).coerceIn(safeMinY, safeMaxY - 0.9f)
                 maxBounce = (minBounce + span).coerceIn(minBounce + 0.9f, safeMaxY)
@@ -868,16 +942,26 @@ class FlappyGameEngine(
             }
 
             GameModifier.STAIRCASE -> {
-                val step = 0.68f
+                val step = if (hardMode) 0.95f else 0.68f
+                val upperBound = if (hardMode) 1.95f else 1.55f
+                val lowerBound = if (hardMode) -1.55f else -1.25f
                 staircaseY += step * staircaseDir
-                if (staircaseY >= 1.55f) {
-                    staircaseY = 1.55f
+                if (staircaseY >= upperBound) {
+                    staircaseY = upperBound
                     staircaseDir = -1f
-                } else if (staircaseY <= -1.25f) {
-                    staircaseY = -1.25f
+                } else if (staircaseY <= lowerBound) {
+                    staircaseY = lowerBound
                     staircaseDir = 1f
                 }
                 startY = staircaseY.coerceIn(safeMinY, safeMaxY)
+                minBounce = startY
+                maxBounce = startY
+            }
+
+            GameModifier.VARIABLE_SPACING -> {
+                val minY = if (hardMode) -1.35f else PIPE_SPAWN_MIN_Y
+                val maxY = if (hardMode) 1.45f else PIPE_SPAWN_MAX_Y
+                startY = (minY + random.nextFloat() * (maxY - minY)).coerceIn(safeMinY, safeMaxY)
                 minBounce = startY
                 maxBounce = startY
             }
@@ -1005,6 +1089,14 @@ class FlappyGameEngine(
         currentQuestion = drawNextRunQuestion()
         isCurrentQuestionHintUnlocked = false
         phase = GamePhase.QUIZ
+    }
+
+    internal fun setActiveModifierForTest(modifier: GameModifier) {
+        activeModifier = modifier
+    }
+
+    internal fun setSpeedMultiplierForTest(multiplier: Float) {
+        speedMultiplier = multiplier
     }
 
     private fun finishReviveCountdown() {
