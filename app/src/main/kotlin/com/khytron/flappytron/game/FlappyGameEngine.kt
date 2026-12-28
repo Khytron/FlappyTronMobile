@@ -336,8 +336,6 @@ class FlappyGameEngine(
     var modifierWarningTimer: Float = 0f
         private set
     private var pendingModifierDuration: Int = 0
-    private val modifierBag = mutableListOf<GameModifier>()
-    private var lastModifier: GameModifier = GameModifier.NONE
     private var modifierEndPipes: Int = 0
     val isWarningActive: Boolean
         get() = pendingModifier != GameModifier.NONE && modifierWarningTimer > 0f
@@ -838,14 +836,13 @@ class FlappyGameEngine(
             }
         }
 
-        // 3. Trigger a 1.1s flashing warning before activating a random mode (shuffle bag)
+        // 3. Trigger a 1.1s flashing warning before activating a random mode (pure random)
         if (totalPipes % modifierEveryPipes == 0) {
             val chosen = drawNextModifier()
             val durationPipes = random.nextInt(modMinDur, modMaxDur + 1)
             pendingModifier = chosen
             pendingModifierDuration = durationPipes
             modifierWarningTimer = MODIFIER_WARNING_DURATION
-            lastModifier = chosen
             onEvent(GameEvent.Warning)
             return
         }
@@ -856,19 +853,7 @@ class FlappyGameEngine(
     }
 
     private fun drawNextModifier(): GameModifier {
-        if (modifierBag.isEmpty()) {
-            modifierBag.addAll(PLAYABLE_MODIFIERS)
-            modifierBag.shuffle(random)
-            if (lastModifier != GameModifier.NONE &&
-                modifierBag.size > 1 &&
-                modifierBag.last() == lastModifier
-            ) {
-                val tmp = modifierBag[0]
-                modifierBag[0] = modifierBag[modifierBag.lastIndex]
-                modifierBag[modifierBag.lastIndex] = tmp
-            }
-        }
-        return modifierBag.removeAt(modifierBag.lastIndex)
+        return PLAYABLE_MODIFIERS[random.nextInt(PLAYABLE_MODIFIERS.size)]
     }
 
     private fun spawnPipe() {
