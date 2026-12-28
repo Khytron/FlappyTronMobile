@@ -281,6 +281,7 @@ internal fun EggHatchOverlay(
     var tapCount by remember(skin.id) { mutableIntStateOf(0) }
     var hatched by remember(skin.id) { mutableStateOf(false) }
     var bursting by remember(skin.id) { mutableStateOf(false) }
+    var revealButtonsReady by remember(skin.id) { mutableStateOf(false) }
     var wingFrame by remember(skin.id) { mutableIntStateOf(0) }
     var chipSeed by remember(skin.id) { mutableIntStateOf(0) }
     var animClock by remember(skin.id) { mutableFloatStateOf(0f) }
@@ -328,6 +329,15 @@ internal fun EggHatchOverlay(
     // Punchy drop-in spring on every new egg
     LaunchedEffect(skin.id) {
         dropScale.animateTo(1f, spring(dampingRatio = 0.40f, stiffness = 380f))
+    }
+
+    // Delay reveal button clicks so rapid Tap-4 cracking taps can't accidentally dismiss!
+    LaunchedEffect(hatched, skin.id) {
+        if (hatched) {
+            revealButtonsReady = false
+            delay(550L)
+            revealButtonsReady = true
+        }
     }
 
     // Flap revealed bird lively
@@ -710,14 +720,14 @@ internal fun EggHatchOverlay(
                             pixelFont = pixelFont,
                             backgroundColor = PanelBevelBottom,
                             textColor = FlappyDarkText,
-                            onClick = onKeepCurrentAndContinue,
+                            onClick = { if (revealButtonsReady) onKeepCurrentAndContinue() },
                             modifier = Modifier.weight(1f),
                         )
                         RetroAccentButton(
                             label = "EQUIP NOW",
                             pixelFont = pixelFont,
                             backgroundColor = ArcadeGreen,
-                            onClick = onEquipAndContinue,
+                            onClick = { if (revealButtonsReady) onEquipAndContinue() },
                             modifier = Modifier.weight(1.3f),
                         )
                     }

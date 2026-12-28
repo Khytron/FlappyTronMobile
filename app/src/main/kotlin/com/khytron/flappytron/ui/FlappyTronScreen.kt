@@ -183,6 +183,8 @@ fun FlappyTronScreen(
     hardModeEnabled: Boolean = false,
     lastUploadedNormalLbScore: Int = 0,
     lastUploadedHardLbScore: Int = 0,
+    eligibleNormalHighScore: Int = 0,
+    eligibleHardHighScore: Int = 0,
     leaderboardRepository: LeaderboardRepository? = null,
     flashcardRepository: FlashcardRepository? = null,
     appUpdateManager: AppUpdateManager? = null,
@@ -234,6 +236,11 @@ fun FlappyTronScreen(
     var activeDeckTitle by remember { mutableStateOf(flashcardRepository?.getActiveDeck()?.title ?: "") }
     var activeDeckIsCustom by remember { mutableStateOf(flashcardRepository?.getActiveDeck()?.isDefault == false) }
     var showUploadDialog by remember { mutableStateOf(false) }
+    var uploadTargetScore by remember { mutableIntStateOf(0) }
+    var uploadTargetHardMode by remember { mutableStateOf(false) }
+    var uploadFromGameOver by remember { mutableStateOf(true) }
+    var wasHatchingEgg by remember { mutableStateOf(false) }
+    var gameOverNavReady by remember { mutableStateOf(true) }
     var hasUploadedCurrentPb by remember { mutableStateOf(false) }
     var leaderboardTabHard by remember { mutableStateOf(hardModeEnabled) }
     var leaderboardLoading by remember { mutableStateOf(false) }
@@ -361,6 +368,20 @@ fun FlappyTronScreen(
         hatchedSkinIds = hatchedSkinIds,
     ).size
     val activeHatchingEgg = hatchingEggQueue.firstOrNull()
+
+    // Guard GameOverOverlay MENU/EXIT taps immediately after closing an Egg Hatch reveal!
+    LaunchedEffect(activeHatchingEgg, observedPhase) {
+        if (activeHatchingEgg != null) {
+            wasHatchingEgg = true
+            gameOverNavReady = false
+        } else if (wasHatchingEgg) {
+            kotlinx.coroutines.delay(650L)
+            gameOverNavReady = true
+            wasHatchingEgg = false
+        } else {
+            gameOverNavReady = true
+        }
+    }
     val safeTopInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout)
     val showUpdateDialog = availableUpdate != null &&
         !updateDismissed &&
@@ -548,42 +569,53 @@ fun FlappyTronScreen(
             }
 
             GamePhase.GAME_OVER -> {
-                GameOverOverlay(
-                    score = observedScore,
-                    highScore = observedHighScore,
-                    lastUploadedLeaderboardScore = activeModeUploadedScore,
-                    isNewHighScore = engine.isNewHighScore,
-                    isUsingDefaultDeck = engine.isUsingDefaultDeck,
-                    usedCheatThisRun = engine.usedCheatThisRun,
-                    hasUploadedPb = hasUploadedCurrentPb,
-                    revealedAnswer = engine.lastRevealedAnswer,
-                    pixelFont = pixelFont,
-                    onUploadPbClick = {
-                        uploadError = null
-                        showUploadDialog = true
-                    },
-                    onLeaderboardClick = {
-                        leaderboardTabHard = hardModeEnabled
-                        showLeaderboardDialog = true
-                        refreshLeaderboard(hardModeEnabled)
-                    },
-                    onMainMenuClick = {
-                        engine.returnToMenu()
-                        syncObservedState()
-                    },
-                    onExitClick = onExitApp,
-                )
+                if (activeHatchingEgg == null) {
+                    GameOverOverlay(
+                        score = observedScore,
+                        highScore = observedHighScore,
+                        lastUploadedLeaderboardScore = activeModeUploadedScore,
+                        isNewHighScore = engine.isNewHighScore,
+                        isUsingDefaultDeck = engine.isUsingDefaultDeck,
+                        usedCheatThisRun = engine.usedCheatThisRun,
+                        hasUploadedPb = hasUploadedCurrentPb,
+                        revealedAnswer = engine.lastRevealedAnswer,
+                        pixelFont = pixelFont,
+                        onUploadPbClick = {
+                            uploadError = null
+                            uploadTargetScore = observedScore
+                            uploadTargetHardMode = hardModeEnabled
+                            uploadFromGameOver = true
+                            showUploadDialog = true
+                        },
+                        onLeaderboardClick = {
+                            leaderboardTabHard = hardModeEnabled
+                            showLeaderboardDialog = true
+                            refreshLeaderboard(hardModeEnabled)
+                        },
+                        onMainMenuClick = {
+                            if (gameOverNavReady) {
+                                engine.returnToMenu()
+                                syncObservedState()
+                            }
+                        },
+                        onExitClick = {
+                            if (gameOverNavReady) {
+                                onExitApp()
+                            }
+                        },
+                    )
+                }
             }
 
             GamePhase.MENU,
             GamePhase.PLAYING -> Unit
         }
 
-        // Upload Realtime Run Score modal
+        // Upload Score modal (supports realtime Game Over run OR unsubmitted clean PB from Leaderboard!)
         if (showUploadDialog) {
             UploadScoreOverlay(
-                score = observedScore,
-                isHardMode = hardModeEnabled,
+                score = uploadTargetScore,
+                isHardMode = uploadTargetHardMode,
                 playerName = uploadPlayerName,
                 isSubmitting = uploadSubmitting,
                 errorMessage = uploadError,
@@ -595,9 +627,9 @@ fun FlappyTronScreen(
                 },
                 onSubmit = {
                     val repo = leaderboardRepository
-                    if (!engine.isUsingDefaultDeck) {
+                    if (uploadFromGameOver && !engine.isUsingDefaultDeck) {
                         uploadError = "Switch to Default deck to upload score."
-                    } else if (engine.usedCheatThisRun) {
+                    } else if (uploadFromGameOver && engine.usedCheatThisRun) {
                         uploadError = "Cheated runs cannot be uploaded."
                     } else if (repo == null) {
                         uploadError = "Leaderboard unavailable."
@@ -606,8 +638,8 @@ fun FlappyTronScreen(
                     } else {
                         uploadSubmitting = true
                         uploadError = null
-                        val uploadScore = observedScore
-                        val uploadIsHard = hardModeEnabled
+                        val uploadScore = uploadTargetScore
+                        val uploadIsHard = uploadTargetHardMode
                         coroutineScope.launch {
                             val result = repo.uploadPersonalBest(
                                 rawName = uploadPlayerName,
@@ -616,7 +648,9 @@ fun FlappyTronScreen(
                             )
                             uploadSubmitting = false
                             result.onSuccess { fetched ->
-                                hasUploadedCurrentPb = true
+                                if (uploadFromGameOver) {
+                                    hasUploadedCurrentPb = true
+                                }
                                 onUploadedScoreUpdated(uploadIsHard, uploadScore)
                                 leaderboardTabHard = uploadIsHard
                                 leaderboardData = fetched
@@ -638,12 +672,26 @@ fun FlappyTronScreen(
 
         // Global Leaderboard modal (separate NORMAL and HARD tabs)
         if (showLeaderboardDialog) {
+            val tabEligiblePb = if (leaderboardTabHard) eligibleHardHighScore else eligibleNormalHighScore
+            val tabUploadedScore = if (leaderboardTabHard) lastUploadedHardLbScore else lastUploadedNormalLbScore
+            val unsubmittedEligiblePb = if (tabEligiblePb > 0 && tabEligiblePb > tabUploadedScore) tabEligiblePb else 0
             LeaderboardOverlay(
                 fetchResult = leaderboardData,
                 isLoading = leaderboardLoading,
                 isHardTab = leaderboardTabHard,
                 currentPlayerId = currentPlayerId,
+                unsubmittedEligiblePb = unsubmittedEligiblePb,
                 pixelFont = pixelFont,
+                onUploadEligiblePbClick = {
+                    if (unsubmittedEligiblePb > 0) {
+                        uploadError = null
+                        uploadTargetScore = unsubmittedEligiblePb
+                        uploadTargetHardMode = leaderboardTabHard
+                        uploadFromGameOver = false
+                        showLeaderboardDialog = false
+                        showUploadDialog = true
+                    }
+                },
                 onSelectTab = { hard ->
                     if (leaderboardTabHard != hard) {
                         leaderboardTabHard = hard
@@ -1984,7 +2032,9 @@ private fun LeaderboardOverlay(
     isLoading: Boolean,
     isHardTab: Boolean,
     currentPlayerId: String,
+    unsubmittedEligiblePb: Int = 0,
     pixelFont: FontFamily,
+    onUploadEligiblePbClick: () -> Unit = {},
     onSelectTab: (Boolean) -> Unit,
     onRefresh: () -> Unit,
     onClose: () -> Unit,
@@ -2139,7 +2189,18 @@ private fun LeaderboardOverlay(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            if (!isLoading && unsubmittedEligiblePb > 0) {
+                Spacer(modifier = Modifier.height(10.dp))
+                RetroAccentButton(
+                    label = "UPLOAD MY PB ($unsubmittedEligiblePb)",
+                    pixelFont = pixelFont,
+                    backgroundColor = ArcadeAmber,
+                    onClick = onUploadEligiblePbClick,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),

@@ -50,6 +50,7 @@ sealed interface GameEvent {
     data object Warning : GameEvent
     data class BiomeChanged(val biomeIndex: Int) : GameEvent
     data class HighScoreUpdated(val highScore: Int, val isHardMode: Boolean = false) : GameEvent
+    data class EligibleScoreRecorded(val score: Int, val isHardMode: Boolean) : GameEvent
 }
 
 data class PipePair(
@@ -602,6 +603,9 @@ class FlappyGameEngine(
             phase = GamePhase.COUNTDOWN
         } else {
             updateHighScoreIfNeeded()
+            if (isUsingDefaultDeck && !usedCheatThisRun && score > 0) {
+                onEvent(GameEvent.EligibleScoreRecorded(score, isHardMode = hardMode))
+            }
             resetDifficulty()
             lastRevealedAnswer = question.primaryAnswer
             phase = GamePhase.GAME_OVER

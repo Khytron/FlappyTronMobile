@@ -698,4 +698,66 @@ class FlappyGameEngineTest {
         // PULSE_GAPS breathes faster in Hard Mode
         assertTrue(hardEngine.pulseGapFrequency > normalEngine.pulseGapFrequency)
     }
+
+    @Test
+    fun eligibleScoreRecordedFiresOnlyForCleanDefaultDeckRuns() {
+        // 1. Clean default-deck run emits EligibleScoreRecorded
+        val cleanEvents = mutableListOf<GameEvent>()
+        val cleanEngine = FlappyGameEngine(random = Random(7)) { cleanEvents += it }
+        cleanEngine.startGame(withInitialFlap = false)
+        autopilotToPipes(cleanEngine, 1)
+        // Wait for quiz via ground drop without using cheat
+        var steps = 0
+        while (cleanEngine.phase == GamePhase.PLAYING && steps < 400) {
+            cleanEngine.update(0.05f)
+            steps++
+        }
+        assertEquals(GamePhase.QUIZ, cleanEngine.phase)
+        assertTrue(cleanEngine.score > 0)
+        val recordedScore = cleanEngine.score
+        assertFalse(cleanEngine.submitQuizAnswer("__definitely_wrong_answer__"))
+        assertEquals(GamePhase.GAME_OVER, cleanEngine.phase)
+        assertTrue(cleanEvents.contains(GameEvent.EligibleScoreRecorded(recordedScore, isHardMode = false)))
+
+        // 2. Cheated ("yaya") run does NOT emit EligibleScoreRecorded
+        val cheatEvents = mutableListOf<GameEvent>()
+        val cheatEngine = FlappyGameEngine(random = Random(7)) { cheatEvents += it }
+        cheatEngine.startGame(withInitialFlap = false)
+        autopilotToPipes(cheatEngine, 1)
+        steps = 0
+        while (cheatEngine.phase == GamePhase.PLAYING && steps < 400) {
+            cheatEngine.update(0.05f)
+            steps++
+        }
+        assertEquals(GamePhase.QUIZ, cheatEngine.phase)
+        assertTrue(cheatEngine.submitQuizAnswer("yaya"))
+        steps = 0
+        while (cheatEngine.phase != GamePhase.QUIZ && steps < 500) {
+            cheatEngine.update(0.05f)
+            steps++
+        }
+        assertEquals(GamePhase.QUIZ, cheatEngine.phase)
+        assertFalse(cheatEngine.submitQuizAnswer("__definitely_wrong_answer__"))
+        assertEquals(GamePhase.GAME_OVER, cheatEngine.phase)
+        assertTrue(cheatEvents.none { it is GameEvent.EligibleScoreRecorded })
+
+        // 3. Custom deck run does NOT emit EligibleScoreRecorded
+        val customEvents = mutableListOf<GameEvent>()
+        val customEngine = FlappyGameEngine(random = Random(7)) { customEvents += it }
+        customEngine.setQuizQuestions(
+            questions = listOf(QuizQuestion("2+2?", listOf("4"), "Even")),
+            isDefaultDeck = false,
+        )
+        customEngine.startGame(withInitialFlap = false)
+        autopilotToPipes(customEngine, 1)
+        steps = 0
+        while (customEngine.phase == GamePhase.PLAYING && steps < 400) {
+            customEngine.update(0.05f)
+            steps++
+        }
+        assertEquals(GamePhase.QUIZ, customEngine.phase)
+        assertFalse(customEngine.submitQuizAnswer("__definitely_wrong_answer__"))
+        assertEquals(GamePhase.GAME_OVER, customEngine.phase)
+        assertTrue(customEvents.none { it is GameEvent.EligibleScoreRecorded })
+    }
 }

@@ -40,6 +40,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var leaderboardRepository: LeaderboardRepository
     private lateinit var flashcardRepository: FlashcardRepository
     private lateinit var appUpdateManager: AppUpdateManager
+    private val eligibleNormalHighScoreState = mutableIntStateOf(0)
+    private val eligibleHardHighScoreState = mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,6 +51,8 @@ class MainActivity : ComponentActivity() {
         configureImmersiveSystemBars()
 
         preferences = GamePreferences(applicationContext)
+        eligibleNormalHighScoreState.intValue = preferences.eligibleNormalHighScore
+        eligibleHardHighScoreState.intValue = preferences.eligibleHardHighScore
         soundController = SoundController(
             context = applicationContext,
             initialSfxVolumeStateIndex = preferences.volumeStateIndex,
@@ -136,6 +140,8 @@ class MainActivity : ComponentActivity() {
                 hardModeEnabled = hardModeEnabled,
                 lastUploadedNormalLbScore = lastUploadedNormalLbScore,
                 lastUploadedHardLbScore = lastUploadedHardLbScore,
+                eligibleNormalHighScore = eligibleNormalHighScoreState.intValue,
+                eligibleHardHighScore = eligibleHardHighScoreState.intValue,
                 leaderboardRepository = leaderboardRepository,
                 flashcardRepository = flashcardRepository,
                 appUpdateManager = appUpdateManager,
@@ -216,6 +222,19 @@ class MainActivity : ComponentActivity() {
                     preferences.hardHighScore = event.highScore
                 } else {
                     preferences.highScore = event.highScore
+                }
+            }
+            is GameEvent.EligibleScoreRecorded -> {
+                if (event.isHardMode) {
+                    if (event.score > preferences.eligibleHardHighScore) {
+                        preferences.eligibleHardHighScore = event.score
+                        eligibleHardHighScoreState.intValue = event.score
+                    }
+                } else {
+                    if (event.score > preferences.eligibleNormalHighScore) {
+                        preferences.eligibleNormalHighScore = event.score
+                        eligibleNormalHighScoreState.intValue = event.score
+                    }
                 }
             }
         }
