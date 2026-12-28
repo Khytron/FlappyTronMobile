@@ -45,6 +45,46 @@ internal object BirdSkinResources {
                 R.drawable.bird_skin_celestial_sovereign_02,
                 R.drawable.bird_skin_celestial_sovereign_03,
             )
+            "hard_vanguard" -> Triple(
+                R.drawable.bird_skin_hard_vanguard_01,
+                R.drawable.bird_skin_hard_vanguard_02,
+                R.drawable.bird_skin_hard_vanguard_03,
+            )
+            "hard_viper" -> Triple(
+                R.drawable.bird_skin_hard_viper_01,
+                R.drawable.bird_skin_hard_viper_02,
+                R.drawable.bird_skin_hard_viper_03,
+            )
+            "hard_storm" -> Triple(
+                R.drawable.bird_skin_hard_storm_01,
+                R.drawable.bird_skin_hard_storm_02,
+                R.drawable.bird_skin_hard_storm_03,
+            )
+            "hard_shogun" -> Triple(
+                R.drawable.bird_skin_hard_shogun_01,
+                R.drawable.bird_skin_hard_shogun_02,
+                R.drawable.bird_skin_hard_shogun_03,
+            )
+            "hard_solar" -> Triple(
+                R.drawable.bird_skin_hard_solar_01,
+                R.drawable.bird_skin_hard_solar_02,
+                R.drawable.bird_skin_hard_solar_03,
+            )
+            "hard_frost_king" -> Triple(
+                R.drawable.bird_skin_hard_frost_king_01,
+                R.drawable.bird_skin_hard_frost_king_02,
+                R.drawable.bird_skin_hard_frost_king_03,
+            )
+            "hard_wyvern" -> Triple(
+                R.drawable.bird_skin_hard_wyvern_01,
+                R.drawable.bird_skin_hard_wyvern_02,
+                R.drawable.bird_skin_hard_wyvern_03,
+            )
+            "hard_eclipse" -> Triple(
+                R.drawable.bird_skin_hard_eclipse_01,
+                R.drawable.bird_skin_hard_eclipse_02,
+                R.drawable.bird_skin_hard_eclipse_03,
+            )
             else -> Triple(
                 R.drawable.bird_01,
                 R.drawable.bird_02,

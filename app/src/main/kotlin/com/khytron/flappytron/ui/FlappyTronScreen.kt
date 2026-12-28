@@ -208,6 +208,7 @@ fun FlappyTronScreen(
     var observedScore by remember { mutableIntStateOf(engine.score) }
     var observedHighScore by remember { mutableIntStateOf(engine.highScore) }
     var observedNormalHighScore by remember { mutableIntStateOf(engine.normalHighScore) }
+    var observedHardHighScore by remember { mutableIntStateOf(engine.hardHighScore) }
     var observedCountdown by remember { mutableIntStateOf(engine.countdownDigit) }
     var observedSpeedMultiplier by remember { mutableFloatStateOf(engine.speedMultiplier) }
     var observedModifier by remember { mutableStateOf(engine.activeModifier) }
@@ -270,8 +271,11 @@ fun FlappyTronScreen(
                 hasUploadedCurrentPb = false
             }
             if (engine.phase == GamePhase.GAME_OVER) {
-                val combinedBest = maxOf(engine.normalHighScore, engine.hardHighScore)
-                val newEggs = BirdSkinCatalog.pendingEggsToHatch(combinedBest, hatchedSkinIds)
+                val newEggs = BirdSkinCatalog.pendingEggsToHatch(
+                    normalPb = engine.normalHighScore,
+                    hardPb = engine.hardHighScore,
+                    hatchedSkinIds = hatchedSkinIds,
+                )
                 if (newEggs.isNotEmpty() && hatchingEggQueue.isEmpty()) {
                     hatchingEggQueue = newEggs
                 }
@@ -282,6 +286,9 @@ fun FlappyTronScreen(
         if (observedHighScore != engine.highScore) observedHighScore = engine.highScore
         if (observedNormalHighScore != engine.normalHighScore) {
             observedNormalHighScore = engine.normalHighScore
+        }
+        if (observedHardHighScore != engine.hardHighScore) {
+            observedHardHighScore = engine.hardHighScore
         }
         if (observedCountdown != engine.countdownDigit) observedCountdown = engine.countdownDigit
         if (abs(observedSpeedMultiplier - engine.speedMultiplier) > 0.01f) {
@@ -348,8 +355,11 @@ fun FlappyTronScreen(
         }
     }
 
-    val bestPbForSkins = maxOf(observedNormalHighScore, engine.hardHighScore)
-    val pendingEggsCount = BirdSkinCatalog.pendingEggsToHatch(bestPbForSkins, hatchedSkinIds).size
+    val pendingEggsCount = BirdSkinCatalog.pendingEggsToHatch(
+        normalPb = observedNormalHighScore,
+        hardPb = observedHardHighScore,
+        hatchedSkinIds = hatchedSkinIds,
+    ).size
     val activeHatchingEgg = hatchingEggQueue.firstOrNull()
     val safeTopInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout)
     val showUpdateDialog = availableUpdate != null &&
@@ -673,7 +683,9 @@ fun FlappyTronScreen(
         // Bird Skins Wardrobe modal
         if (showSkinsDialog) {
             BirdSkinsOverlay(
-                bestPb = bestPbForSkins,
+                normalPb = observedNormalHighScore,
+                hardPb = observedHardHighScore,
+                initialHardTab = hardModeEnabled,
                 selectedSkinId = selectedBirdSkinId,
                 hatchedSkinIds = hatchedSkinIds,
                 pixelFont = pixelFont,

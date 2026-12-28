@@ -32,26 +32,26 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -85,33 +85,59 @@ private val EGG_PATTERN = arrayOf(
     "....######...",
 )
 
-// Jagged lightning-bolt crack polylines in 13x14 egg-grid coordinates
-private val CRACK_STAGE_1_MAIN = listOf(
-    8.7f to 2.0f, 7.6f to 3.2f, 8.1f to 4.1f, 6.8f to 5.1f, 7.2f to 5.8f,
+// Logical 26x28 pixelated crack stages (2x sub-pixel grid of the 13x14 egg).
+// Every stage strictly EXTENDS the previous stage so the crack grows naturally!
+// Format: Triple(sx, sy, type) where 0 = dark fracture edge, 1 = rarity glow, 2 = white-hot core.
+private val CRACK_STAGE_1_PIXELS: List<Triple<Int, Int, Int>> = listOf(
+    Triple(16, 4, 0), Triple(15, 5, 0), Triple(14, 6, 0), Triple(14, 7, 0),
+    Triple(13, 8, 0), Triple(12, 9, 0),
+    Triple(15, 6, 1), Triple(13, 7, 1),
+    // Small upper fork
+    Triple(15, 7, 0), Triple(16, 8, 0), Triple(17, 8, 0),
+    Triple(12, 8, 0), Triple(11, 9, 0),
 )
-private val CRACK_STAGE_1_BRANCH = listOf(
-    7.6f to 3.2f, 6.3f to 3.5f, 5.7f to 4.1f,
+
+private val CRACK_STAGE_2_PIXELS: List<Triple<Int, Int, Int>> = listOf(
+    // Glowing widening core inside Stage 1
+    Triple(14, 6, 1), Triple(13, 8, 1), Triple(12, 9, 1),
+    Triple(14, 8, 0), Triple(13, 9, 1), Triple(12, 10, 1),
+    // Downward stem to egg center
+    Triple(11, 10, 0), Triple(11, 11, 0), Triple(12, 11, 1), Triple(13, 11, 0),
+    Triple(12, 12, 1), Triple(11, 12, 0), Triple(13, 12, 0),
+    Triple(12, 13, 1), Triple(11, 13, 0), Triple(13, 13, 0),
+    Triple(11, 14, 1), Triple(10, 14, 0), Triple(12, 14, 0),
+    Triple(10, 15, 0), Triple(11, 15, 0),
+    // Branch left across mid-shell
+    Triple(10, 11, 0), Triple(9, 12, 1), Triple(9, 11, 0), Triple(9, 13, 0),
+    Triple(8, 13, 1), Triple(8, 12, 0), Triple(7, 13, 0),
+    Triple(6, 12, 0), Triple(5, 13, 0), Triple(6, 13, 1),
+    // Branch right across mid-shell
+    Triple(14, 12, 1), Triple(14, 11, 0), Triple(14, 13, 0),
+    Triple(15, 12, 1), Triple(16, 11, 0), Triple(16, 12, 1), Triple(16, 13, 0),
+    Triple(17, 12, 0), Triple(18, 12, 0), Triple(18, 13, 0), Triple(19, 13, 0),
 )
-private val CRACK_STAGE_2_CENTER = listOf(
-    7.2f to 5.8f, 5.6f to 6.9f, 6.5f to 8.0f, 5.5f to 9.3f,
-)
-private val CRACK_STAGE_2_LEFT = listOf(
-    5.6f to 6.9f, 4.1f to 6.3f, 2.9f to 7.1f, 1.8f to 6.6f,
-)
-private val CRACK_STAGE_2_RIGHT = listOf(
-    8.1f to 4.1f, 9.6f to 4.9f, 10.8f to 4.5f,
-)
-private val CRACK_STAGE_3_RIGHT_SEAM = listOf(
-    7.2f to 5.8f, 8.8f to 6.4f, 10.1f to 5.8f, 11.4f to 6.6f, 12.1f to 6.3f,
-)
-private val CRACK_STAGE_3_LEFT_EDGE = listOf(
-    1.8f to 6.6f, 0.9f to 7.2f,
-)
-private val CRACK_STAGE_3_LOWER_R = listOf(
-    6.5f to 8.0f, 8.1f to 8.9f, 7.6f to 10.1f, 8.7f to 11.0f,
-)
-private val CRACK_STAGE_3_LOWER_L = listOf(
-    5.5f to 9.3f, 4.1f to 9.9f, 3.3f to 10.9f,
+
+private val CRACK_STAGE_3_PIXELS: List<Triple<Int, Int, Int>> = listOf(
+    // Full shell breach to left rim!
+    Triple(4, 13, 1), Triple(4, 12, 0), Triple(4, 14, 0),
+    Triple(3, 14, 2), Triple(3, 13, 0), Triple(3, 15, 0),
+    Triple(2, 14, 2), Triple(1, 13, 1), Triple(1, 14, 0),
+    // Full shell breach to right rim!
+    Triple(19, 12, 1), Triple(20, 12, 1), Triple(20, 11, 0), Triple(20, 13, 0),
+    Triple(21, 13, 2), Triple(21, 12, 0), Triple(21, 14, 0),
+    Triple(22, 13, 2), Triple(23, 13, 1), Triple(24, 14, 2),
+    // Blazing white-hot horizontal zigzag core!
+    Triple(5, 13, 2), Triple(6, 13, 2), Triple(7, 13, 2), Triple(8, 13, 2), Triple(9, 12, 2),
+    Triple(10, 12, 2), Triple(11, 12, 2), Triple(12, 12, 2), Triple(13, 12, 2),
+    Triple(14, 12, 2), Triple(15, 12, 2), Triple(16, 12, 2), Triple(17, 12, 2), Triple(18, 12, 2),
+    // Vertical lightning core glowing hot
+    Triple(13, 7, 2), Triple(13, 8, 2), Triple(12, 9, 2), Triple(12, 10, 2), Triple(12, 11, 2),
+    Triple(12, 13, 2), Triple(11, 14, 2),
+    // Deep lower cracking branches
+    Triple(12, 15, 1), Triple(11, 16, 0), Triple(12, 16, 2), Triple(13, 16, 0),
+    Triple(13, 17, 1), Triple(14, 17, 0), Triple(12, 18, 0), Triple(13, 18, 1),
+    Triple(13, 19, 0), Triple(14, 20, 0), Triple(14, 21, 0),
+    Triple(10, 16, 0), Triple(9, 17, 1), Triple(9, 16, 0), Triple(8, 18, 0), Triple(7, 19, 0),
 )
 
 @Composable
@@ -128,66 +154,16 @@ internal fun rememberSkinFrameBitmaps(skinId: String): List<ImageBitmap> {
     }
 }
 
-private fun DrawScope.drawCrackPolyline(
-    points: List<Pair<Float, Float>>,
-    ox: Float,
-    oy: Float,
-    px: Float,
-    darkColor: Color,
-    coreColor: Color?,
-    outerWidth: Float,
-    coreWidth: Float,
-    glowHaloColor: Color? = null,
-) {
-    if (points.size < 2) return
-    val path = Path().apply {
-        moveTo(ox + points[0].first * px, oy + points[0].second * px)
-        for (i in 1 until points.size) {
-            lineTo(ox + points[i].first * px, oy + points[i].second * px)
-        }
-    }
-    if (glowHaloColor != null) {
-        drawPath(
-            path = path,
-            color = glowHaloColor,
-            style = Stroke(width = outerWidth * 2.1f, cap = StrokeCap.Round, join = StrokeJoin.Miter),
-        )
-    }
-    drawPath(
-        path = path,
-        color = darkColor,
-        style = Stroke(width = outerWidth, cap = StrokeCap.Square, join = StrokeJoin.Miter),
-    )
-    if (coreColor != null) {
-        drawPath(
-            path = path,
-            color = coreColor,
-            style = Stroke(width = coreWidth, cap = StrokeCap.Round, join = StrokeJoin.Miter),
-        )
-    }
-}
-
-private fun DrawScope.drawCrackLightShaft(
-    originX: Float,
-    originY: Float,
-    angleDeg: Float,
-    length: Float,
-    spreadDeg: Float,
+private fun DrawScope.drawPixelSparkle(
+    cx: Float,
+    cy: Float,
+    unit: Float,
     color: Color,
 ) {
-    // Tapered diamond-needle beam: flares gently from the crack then tapers to a crisp glowing tip!
-    val midLen = length * 0.48f
-    val aCenter = angleDeg * (PI / 180.0)
-    val a1 = (angleDeg - spreadDeg * 0.5f) * (PI / 180.0)
-    val a2 = (angleDeg + spreadDeg * 0.5f) * (PI / 180.0)
-    val path = Path().apply {
-        moveTo(originX, originY)
-        lineTo(originX + (cos(a1) * midLen).toFloat(), originY + (sin(a1) * midLen).toFloat())
-        lineTo(originX + (cos(aCenter) * length).toFloat(), originY + (sin(aCenter) * length).toFloat())
-        lineTo(originX + (cos(a2) * midLen).toFloat(), originY + (sin(a2) * midLen).toFloat())
-        close()
-    }
-    drawPath(path, color = color)
+    // Crisp 5-square pixel plus-twinkle!
+    drawRect(color, Offset(cx - unit * 0.5f, cy - unit * 1.5f), Size(unit, unit * 3f))
+    drawRect(color, Offset(cx - unit * 1.5f, cy - unit * 0.5f), Size(unit * 3f, unit))
+    drawRect(Color.White.copy(alpha = color.alpha), Offset(cx - unit * 0.5f, cy - unit * 0.5f), Size(unit, unit))
 }
 
 internal fun DrawScope.drawPixelEgg(
@@ -197,56 +173,18 @@ internal fun DrawScope.drawPixelEgg(
     crackStage: Int,
     glowColor: Color,
     splitOffsetPx: Float = 0f,
+    overchargeWhite: Float = 0f,
 ) {
     val cols = 13
     val rows = 14
     val px = size.minDimension / 14f
+    val subPx = px * 0.5f
     val ox = (size.width - cols * px) * 0.5f
     val oy = (size.height - rows * px) * 0.5f
     val outline = Color(0xFF2F241C)
     val deepCrack = Color(0xFF1A1110)
 
-    // Piercing light shafts leaking OUT from behind/through the cracks on Stages 2..3!
-    if (crackStage >= 2 && splitOffsetPx <= 0f) {
-        val shaftAlpha = if (crackStage >= 3) 0.42f else 0.20f
-        val shaftLen = if (crackStage >= 3) px * 10.5f else px * 6.5f
-        val shafts = if (crackStage >= 3) {
-            listOf(
-                Triple(7.8f, 3.6f, -38f),
-                Triple(10.8f, 5.9f, -8f),
-                Triple(2.4f, 6.8f, 174f),
-                Triple(8.0f, 9.6f, 44f),
-                Triple(4.4f, 9.8f, 132f),
-            )
-        } else {
-            listOf(
-                Triple(7.8f, 3.6f, -38f),
-                Triple(3.0f, 6.9f, 172f),
-            )
-        }
-        for ((gx, gy, deg) in shafts) {
-            drawCrackLightShaft(
-                originX = ox + gx * px,
-                originY = oy + gy * px,
-                angleDeg = deg,
-                length = shaftLen,
-                spreadDeg = if (crackStage >= 3) 14f else 10f,
-                color = glowColor.copy(alpha = shaftAlpha),
-            )
-            if (crackStage >= 3) {
-                drawCrackLightShaft(
-                    originX = ox + gx * px,
-                    originY = oy + gy * px,
-                    angleDeg = deg,
-                    length = shaftLen * 0.72f,
-                    spreadDeg = 6f,
-                    color = Color.White.copy(alpha = 0.55f),
-                )
-            }
-        }
-    }
-
-    // Draw pixel egg body (with jagged zigzag fracture split when bursting open!)
+    // 1. Crisp pixel egg shell (jagged pixel zigzag split on hatch!)
     for (y in 0 until rows) {
         val row = EGG_PATTERN[y]
         for (x in 0 until cols) {
@@ -260,11 +198,11 @@ internal fun DrawScope.drawPixelEgg(
                 0f
             }
             val xShift = if (splitOffsetPx > 0f) {
-                if (isTopHalf) -splitOffsetPx * 0.14f else splitOffsetPx * 0.12f
+                if (isTopHalf) -splitOffsetPx * 0.16f else splitOffsetPx * 0.14f
             } else {
                 0f
             }
-            val color = when (ch) {
+            var color = when (ch) {
                 '#' -> outline
                 'S' -> spot
                 else -> when {
@@ -277,6 +215,15 @@ internal fun DrawScope.drawPixelEgg(
                     else -> primary
                 }
             }
+            if (overchargeWhite > 0f && ch != '#') {
+                val t = overchargeWhite.coerceIn(0f, 1f)
+                color = Color(
+                    red = color.red + (1f - color.red) * t,
+                    green = color.green + (1f - color.green) * t,
+                    blue = color.blue + (1f - color.blue) * t,
+                    alpha = color.alpha,
+                )
+            }
             drawRect(
                 color = color,
                 topLeft = Offset(ox + x * px + xShift, oy + y * px + yShift),
@@ -285,110 +232,33 @@ internal fun DrawScope.drawPixelEgg(
         }
     }
 
-    // Fine jagged lightning-bolt fractures with dark carved rim + glowing inner energy core!
-    if (crackStage >= 1 && splitOffsetPx <= 0f) {
-        val stage1Core = when (crackStage) {
-            1 -> glowColor.copy(alpha = 0.45f)
-            2 -> glowColor
-            else -> Color.White
+    // 2. 100% CRISP PIXELATED progressive cracking (zero smooth vector strokes!)
+    if (splitOffsetPx <= 0f && crackStage >= 1) {
+        fun drawCrackList(list: List<Triple<Int, Int, Int>>, boostGlow: Boolean) {
+            for ((sx, sy, kind) in list) {
+                val c = when (kind) {
+                    2 -> Color.White
+                    1 -> if (boostGlow) Color.White else glowColor
+                    else -> deepCrack
+                }
+                drawRect(
+                    color = c,
+                    topLeft = Offset(ox + sx * subPx, oy + sy * subPx),
+                    size = Size(subPx + 0.6f, subPx + 0.6f),
+                )
+            }
         }
-        val stage1Halo = if (crackStage >= 3) glowColor.copy(alpha = 0.45f) else null
-        drawCrackPolyline(
-            CRACK_STAGE_1_MAIN, ox, oy, px,
-            darkColor = deepCrack,
-            coreColor = stage1Core,
-            outerWidth = px * (if (crackStage >= 3) 0.50f else 0.38f),
-            coreWidth = px * (if (crackStage >= 3) 0.24f else 0.14f),
-            glowHaloColor = stage1Halo,
-        )
-        drawCrackPolyline(
-            CRACK_STAGE_1_BRANCH, ox, oy, px,
-            darkColor = deepCrack,
-            coreColor = if (crackStage >= 2) stage1Core else null,
-            outerWidth = px * 0.30f,
-            coreWidth = px * 0.12f,
-        )
-    }
-
-    if (crackStage >= 2 && splitOffsetPx <= 0f) {
-        val core2 = if (crackStage >= 3) Color.White else glowColor
-        val halo2 = glowColor.copy(alpha = if (crackStage >= 3) 0.48f else 0.24f)
-        drawCrackPolyline(
-            CRACK_STAGE_2_CENTER, ox, oy, px,
-            darkColor = deepCrack,
-            coreColor = core2,
-            outerWidth = px * (if (crackStage >= 3) 0.52f else 0.42f),
-            coreWidth = px * (if (crackStage >= 3) 0.26f else 0.18f),
-            glowHaloColor = halo2,
-        )
-        drawCrackPolyline(
-            CRACK_STAGE_2_LEFT, ox, oy, px,
-            darkColor = deepCrack,
-            coreColor = core2,
-            outerWidth = px * 0.40f,
-            coreWidth = px * (if (crackStage >= 3) 0.22f else 0.15f),
-            glowHaloColor = halo2,
-        )
-        drawCrackPolyline(
-            CRACK_STAGE_2_RIGHT, ox, oy, px,
-            darkColor = deepCrack,
-            coreColor = glowColor,
-            outerWidth = px * 0.34f,
-            coreWidth = px * 0.14f,
-        )
-    }
-
-    if (crackStage >= 3 && splitOffsetPx <= 0f) {
-        val halo3 = glowColor.copy(alpha = 0.55f)
-        drawCrackPolyline(
-            CRACK_STAGE_3_RIGHT_SEAM, ox, oy, px,
-            darkColor = deepCrack,
-            coreColor = Color.White,
-            outerWidth = px * 0.52f,
-            coreWidth = px * 0.26f,
-            glowHaloColor = halo3,
-        )
-        drawCrackPolyline(
-            CRACK_STAGE_3_LEFT_EDGE, ox, oy, px,
-            darkColor = deepCrack,
-            coreColor = Color.White,
-            outerWidth = px * 0.44f,
-            coreWidth = px * 0.22f,
-            glowHaloColor = halo3,
-        )
-        drawCrackPolyline(
-            CRACK_STAGE_3_LOWER_R, ox, oy, px,
-            darkColor = deepCrack,
-            coreColor = glowColor,
-            outerWidth = px * 0.38f,
-            coreWidth = px * 0.18f,
-            glowHaloColor = glowColor.copy(alpha = 0.35f),
-        )
-        drawCrackPolyline(
-            CRACK_STAGE_3_LOWER_L, ox, oy, px,
-            darkColor = deepCrack,
-            coreColor = glowColor,
-            outerWidth = px * 0.34f,
-            coreWidth = px * 0.16f,
-        )
-        // Bright molten core hotspot at the central fissure junction!
-        drawCircle(
-            color = glowColor.copy(alpha = 0.50f),
-            radius = px * 1.45f,
-            center = Offset(ox + 6.4f * px, oy + 6.2f * px),
-        )
-        drawCircle(
-            color = Color.White.copy(alpha = 0.90f),
-            radius = px * 0.55f,
-            center = Offset(ox + 6.4f * px, oy + 6.2f * px),
-        )
+        drawCrackList(CRACK_STAGE_1_PIXELS, boostGlow = crackStage >= 3)
+        if (crackStage >= 2) drawCrackList(CRACK_STAGE_2_PIXELS, boostGlow = false)
+        if (crackStage >= 3) drawCrackList(CRACK_STAGE_3_PIXELS, boostGlow = false)
     }
 }
 
 /**
- * Interactive Clash-of-Clans-style Egg Hatching animation!
- * 4 taps escalate jagged lightning cracks, glowing light shafts, wobble, and flying shell chips
- * before bursting into a bright spotlight reveal of the newly unlocked bird skin flapping live.
+ * Interactive HIGH-DOPAMINE Clash-of-Clans-style Pixel Egg Hatching animation!
+ * 4 snappy taps escalate crisp pixelated cracks, bouncy hops, screen micro-shake,
+ * shell chips, Stage 3 anticipation tremble, overcharge flash, pixel shockwave ring,
+ * dual-wave confetti burst, jagged split shells, and celebratory twinkling sparkles!
  */
 @Composable
 internal fun EggHatchOverlay(
@@ -413,40 +283,58 @@ internal fun EggHatchOverlay(
     var bursting by remember(skin.id) { mutableStateOf(false) }
     var wingFrame by remember(skin.id) { mutableIntStateOf(0) }
     var chipSeed by remember(skin.id) { mutableIntStateOf(0) }
+    var animClock by remember(skin.id) { mutableFloatStateOf(0f) }
 
     val dropScale = remember(skin.id) { Animatable(0.15f) }
+    val hopY = remember(skin.id) { Animatable(0f) }
     val wobbleDeg = remember(skin.id) { Animatable(0f) }
     val squashX = remember(skin.id) { Animatable(1f) }
     val squashY = remember(skin.id) { Animatable(1f) }
+    val overcharge = remember(skin.id) { Animatable(0f) }
+    val shakeStrength = remember(skin.id) { Animatable(0f) }
     val chipProgress = remember(skin.id) { Animatable(1f) }
     val flashAlpha = remember(skin.id) { Animatable(0f) }
+    val flashColor = remember(skin.id) { mutableStateOf(Color.White) }
     val burstProgress = remember(skin.id) { Animatable(0f) }
-    val revealScale = remember(skin.id) { Animatable(0.2f) }
+    val revealScale = remember(skin.id) { Animatable(0.18f) }
 
     val inf = rememberInfiniteTransition(label = "eggRays")
     val rayAngle by inf.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(8000, easing = LinearEasing)),
+        animationSpec = infiniteRepeatable(tween(7200, easing = LinearEasing)),
         label = "raySpin",
     )
     val idlePulse by inf.animateFloat(
         initialValue = 0.96f,
-        targetValue = 1.04f,
-        animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
+        targetValue = 1.05f,
+        animationSpec = infiniteRepeatable(tween(520), RepeatMode.Reverse),
         label = "idlePulse",
     )
 
-    // Drop-in spring on every new egg
+    // Continuous smooth animation clock for Stage 3 tremble & orbiting celebration sparkles
     LaunchedEffect(skin.id) {
-        dropScale.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 360f))
+        var lastNanos = 0L
+        while (true) {
+            withFrameNanos { now ->
+                if (lastNanos != 0L) {
+                    animClock += ((now - lastNanos) / 1_000_000_000f).coerceAtMost(0.05f)
+                }
+                lastNanos = now
+            }
+        }
     }
 
-    // Flap revealed bird continuously
+    // Punchy drop-in spring on every new egg
+    LaunchedEffect(skin.id) {
+        dropScale.animateTo(1f, spring(dampingRatio = 0.40f, stiffness = 380f))
+    }
+
+    // Flap revealed bird lively
     LaunchedEffect(hatched, skin.id) {
         if (hatched) {
             while (true) {
-                delay(125L)
+                delay(115L)
                 wingFrame = (wingFrame + 1) % 3
             }
         }
@@ -459,67 +347,93 @@ internal fun EggHatchOverlay(
 
         if (nextTap < 4) {
             val pitch = when (nextTap) {
-                1 -> 0.92f
-                2 -> 1.05f
-                else -> 1.18f
+                1 -> 0.94f
+                2 -> 1.08f
+                else -> 1.24f
             }
             onCrackSound(pitch)
             chipSeed = nextTap
             scope.launch {
-                val strength = 10f + nextTap * 5f
-                squashX.snapTo(1.22f)
-                squashY.snapTo(0.80f)
+                val strength = 12f + nextTap * 5.5f
+                val shakeAmt = 5f + nextTap * 4.5f
+                squashX.snapTo(1.28f)
+                squashY.snapTo(0.74f)
+                hopY.snapTo(-30f - nextTap * 10f)
                 chipProgress.snapTo(0f)
-                launch { chipProgress.animateTo(1f, tween(360)) }
-                launch { squashX.animateTo(1f, spring(dampingRatio = 0.35f, stiffness = 600f)) }
-                launch { squashY.animateTo(1f, spring(dampingRatio = 0.35f, stiffness = 600f)) }
-                wobbleDeg.animateTo(strength, tween(45))
-                wobbleDeg.animateTo(-strength, tween(65))
-                wobbleDeg.animateTo(strength * 0.55f, tween(55))
-                wobbleDeg.animateTo(0f, tween(65))
+                shakeStrength.snapTo(shakeAmt)
+                flashColor.value = glow
+                flashAlpha.snapTo(0.22f + nextTap * 0.05f)
+                launch { flashAlpha.animateTo(0f, tween(170)) }
+                launch { shakeStrength.animateTo(0f, tween(240)) }
+                launch { chipProgress.animateTo(1f, tween(400)) }
+                launch { hopY.animateTo(0f, spring(dampingRatio = 0.36f, stiffness = 460f)) }
+                launch { squashX.animateTo(1f, spring(dampingRatio = 0.34f, stiffness = 580f)) }
+                launch { squashY.animateTo(1f, spring(dampingRatio = 0.34f, stiffness = 580f)) }
+                wobbleDeg.animateTo(strength, tween(42))
+                wobbleDeg.animateTo(-strength, tween(58))
+                wobbleDeg.animateTo(strength * 0.55f, tween(52))
+                wobbleDeg.animateTo(0f, tween(60))
             }
         } else {
-            // Final explosive CoC-style hatch!
+            // MASSIVE DOPAMINE OVERCHARGE -> EXPLOSION!
             bursting = true
-            onCrackSound(1.30f)
+            onCrackSound(1.36f)
             scope.launch {
-                repeat(4) { i ->
-                    val s = if (i % 2 == 0) 16f else -16f
-                    wobbleDeg.animateTo(s, tween(38))
+                shakeStrength.snapTo(12f)
+                launch { overcharge.animateTo(0.85f, tween(210)) }
+                launch { squashX.animateTo(1.22f, tween(210)) }
+                launch { squashY.animateTo(1.22f, tween(210)) }
+                repeat(5) { i ->
+                    val s = if (i % 2 == 0) 18f else -18f
+                    wobbleDeg.animateTo(s, tween(36))
                 }
                 wobbleDeg.snapTo(0f)
-                flashAlpha.snapTo(0.95f)
+                overcharge.snapTo(0f)
+                squashX.snapTo(1f)
+                squashY.snapTo(1f)
+                flashColor.value = Color.White
+                flashAlpha.snapTo(0.98f)
+                shakeStrength.snapTo(24f)
                 hatched = true
                 bursting = false
                 onHatchSound()
-                launch { flashAlpha.animateTo(0f, tween(550)) }
-                launch { burstProgress.animateTo(1f, tween(650)) }
-                launch { revealScale.animateTo(1f, spring(dampingRatio = 0.42f, stiffness = 280f)) }
+                launch { shakeStrength.animateTo(0f, tween(420)) }
+                launch { flashAlpha.animateTo(0f, tween(520)) }
+                launch { burstProgress.animateTo(1f, tween(760)) }
+                launch { revealScale.animateTo(1f, spring(dampingRatio = 0.38f, stiffness = 290f)) }
             }
         }
     }
 
+    val shakeX = if (shakeStrength.value > 0.1f) sin(animClock * 92f) * shakeStrength.value else 0f
+    val shakeY = if (shakeStrength.value > 0.1f) cos(animClock * 116f) * shakeStrength.value * 0.7f else 0f
+    val stage3Tremble = if (!hatched && !bursting && tapCount == 3) sin(animClock * 48f) * 6.5f else 0f
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xE60B0E1D))
+            .background(Color(0xEB0B0E1D))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
             ) {
                 if (!hatched) handleEggTap()
             }
+            .graphicsLayer {
+                translationX = shakeX
+                translationY = shakeY
+            }
             .navigationBarsPadding(),
         contentAlignment = Alignment.Center,
     ) {
-        // Rotating dramatic spotlight sunbeams + flying shell chips + hatch starbursts!
+        // Rotating dramatic spotlight sunbeams + shell chips + pixel shockwave + confetti + sparkles!
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val center = Offset(size.width * 0.5f, size.height * 0.46f)
-            val rayLen = size.maxDimension * 0.9f
-            val rayCount = if (hatched || tapCount >= 3) 12 else 8
+            val center = Offset(size.width * 0.5f, size.height * 0.45f)
+            val rayLen = size.maxDimension * 0.95f
+            val rayCount = if (hatched || tapCount >= 3) 14 else 8
             val rayAlpha = when {
-                hatched -> 0.24f
-                tapCount >= 3 -> 0.20f
+                hatched -> 0.25f
+                tapCount >= 3 -> 0.21f
                 tapCount >= 2 -> 0.14f
                 else -> 0.09f
             }
@@ -537,22 +451,52 @@ internal fun EggHatchOverlay(
                 }
             }
 
-            // Flying pixel eggshell chips bursting off each crack tap!
+            // Soft radial inner-power halo behind egg on Stages 2-3 (no hard square box!)
+            if (!hatched && tapCount >= 2) {
+                val gAlpha = if (tapCount >= 3) 0.42f else 0.22f
+                val gRadius = if (tapCount >= 3) 205f else 155f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(glow.copy(alpha = gAlpha), Color.Transparent),
+                        center = center,
+                        radius = gRadius,
+                    ),
+                    radius = gRadius,
+                    center = center,
+                )
+            }
+
+            // Stage 3 pulsing pixel sparkles beckoning that FINAL TAP!
+            if (!hatched && tapCount >= 3) {
+                for (i in 0 until 6) {
+                    val ang = animClock * 2.2f + i * (2f * PI.toFloat() / 6f)
+                    val dist = 148f + sin(animClock * 9f + i) * 18f
+                    val px = center.x + cos(ang) * dist
+                    val py = center.y + sin(ang) * dist
+                    drawPixelSparkle(px, py, 9f, if (i % 2 == 0) glow else Color.White)
+                }
+            }
+
+            // Flying outlined pixel eggshell chips + glow sparks on taps 1..3!
             val cp = chipProgress.value
             if (!hatched && cp in 0.005f..0.98f) {
                 val cAlpha = (1f - cp).coerceIn(0f, 1f)
-                val chipCount = 8
+                val chipCount = 10 + chipSeed * 2
                 for (k in 0 until chipCount) {
-                    val ang = k * (2.0 * PI / chipCount) + chipSeed * 0.45
-                    val dist = 72f + cp * (145f + (k % 3) * 32f)
+                    val ang = k * (2.0 * PI / chipCount) + chipSeed * 0.55
+                    val dist = 68f + cp * (170f + (k % 3) * 42f)
                     val cx = center.x + (cos(ang) * dist).toFloat()
-                    val cy = center.y + (sin(ang) * dist).toFloat() + cp * cp * 115f
-                    val sz = (14f * (1f - cp * 0.35f))
-                    val c = if (k % 2 == 0) eggPrimary else eggSpot
+                    val cy = center.y + (sin(ang) * dist).toFloat() + cp * cp * 140f
+                    val sz = (16f * (1f - cp * 0.35f))
+                    val c = when (k % 3) {
+                        0 -> eggPrimary
+                        1 -> eggSpot
+                        else -> glow
+                    }
                     drawRect(
                         color = Color(0xFF2F241C).copy(alpha = cAlpha),
-                        topLeft = Offset(cx - sz * 0.5f - 2f, cy - sz * 0.5f - 2f),
-                        size = Size(sz + 4f, sz + 4f),
+                        topLeft = Offset(cx - sz * 0.5f - 2.5f, cy - sz * 0.5f - 2.5f),
+                        size = Size(sz + 5f, sz + 5f),
                     )
                     drawRect(
                         color = c.copy(alpha = cAlpha),
@@ -562,27 +506,57 @@ internal fun EggHatchOverlay(
                 }
             }
 
-            // Radial starburst pixels on hatch!
+            // Hatch burst: crisp expanding PIXEL shockwave ring + dual-wave confetti starburst!
             val bp = burstProgress.value
-            if (bp in 0.01f..0.99f) {
-                val pAlpha = (1f - bp).coerceIn(0f, 1f)
-                val count = 20
+            if (hatched && bp in 0.01f..0.99f) {
+                val ringAlpha = (1f - bp).coerceIn(0f, 1f)
+                val ringRad = 70f + bp * 430f
+                val ringBlocks = 24
+                for (i in 0 until ringBlocks) {
+                    val ang = i * (2.0 * PI / ringBlocks) + bp * 0.25
+                    val rx = center.x + (cos(ang) * ringRad).toFloat()
+                    val ry = center.y + (sin(ang) * ringRad).toFloat()
+                    val rsz = 20f * (1f - bp * 0.45f)
+                    drawRect(
+                        color = (if (i % 2 == 0) Color.White else glow).copy(alpha = ringAlpha),
+                        topLeft = Offset(rx - rsz * 0.5f, ry - rsz * 0.5f),
+                        size = Size(rsz, rsz),
+                    )
+                }
+
+                // Dual-wave 28 pixel starbursts & confetti chunks!
+                val count = 28
                 for (i in 0 until count) {
-                    val ang = i * (2.0 * PI / count) + 0.15
-                    val dist = 60f + bp * (260f + (i % 3) * 90f)
+                    val ang = i * (2.0 * PI / count) + 0.14
+                    val wave = if (i % 2 == 0) 1.0f else 0.68f
+                    val dist = 56f + bp * wave * (340f + (i % 4) * 75f)
                     val px = center.x + (cos(ang) * dist).toFloat()
-                    val py = center.y + (sin(ang) * dist).toFloat()
-                    val sz = (22f * (1f - bp * 0.45f))
-                    val c = when (i % 3) {
+                    val py = center.y + (sin(ang) * dist).toFloat() + bp * bp * (if (i % 2 == 0) 90f else 40f)
+                    val sz = (26f * (1f - bp * 0.42f))
+                    val c = when (i % 4) {
                         0 -> Color.White
                         1 -> accent
-                        else -> glow
+                        2 -> glow
+                        else -> eggPrimary
                     }
                     drawRect(
-                        color = c.copy(alpha = pAlpha),
+                        color = c.copy(alpha = ringAlpha),
                         topLeft = Offset(px - sz * 0.5f, py - sz * 0.5f),
                         size = Size(sz, sz),
                     )
+                }
+            }
+
+            // Continuous celebratory twinkling pixel sparkles orbiting the revealed bird!
+            if (hatched) {
+                for (i in 0 until 8) {
+                    val ang = animClock * 1.15f + i * (2f * PI.toFloat() / 8f)
+                    val rad = 165f + sin(animClock * 4.5f + i * 1.3f) * 24f
+                    val sx = center.x + cos(ang) * rad
+                    val sy = center.y + sin(ang) * rad * 0.85f
+                    val twinkle = (0.35f + 0.65f * ((sin(animClock * 7.5f + i * 2.1f) + 1f) * 0.5f))
+                    val col = (if (i % 2 == 0) glow else Color.White).copy(alpha = twinkle)
+                    drawPixelSparkle(sx, sy, if (i % 2 == 0) 10f else 7f, col)
                 }
             }
         }
@@ -594,6 +568,11 @@ internal fun EggHatchOverlay(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // Top Milestone + Rarity pill
+            val badgeText = if (skin.isHardMode) {
+                "HARD PB ${skin.requiredPb}  -  ${skin.rarity.label}"
+            } else {
+                "PB ${skin.requiredPb} MILESTONE  -  ${skin.rarity.label}"
+            }
             Box(
                 modifier = Modifier
                     .background(accent, RoundedCornerShape(6.dp))
@@ -601,7 +580,7 @@ internal fun EggHatchOverlay(
                     .padding(horizontal = 16.dp, vertical = 6.dp),
             ) {
                 Text(
-                    text = "PB ${skin.requiredPb} MILESTONE  -  ${skin.rarity.label}",
+                    text = badgeText,
                     fontFamily = pixelFont,
                     fontSize = 16.sp,
                     color = Color(0xFF14121D),
@@ -612,18 +591,19 @@ internal fun EggHatchOverlay(
 
             // Central Egg OR Revealed Flapping Bird!
             Box(
-                modifier = Modifier.size(220.dp),
+                modifier = Modifier.size(230.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 if (!hatched) {
                     Canvas(
                         modifier = Modifier
-                            .size(185.dp)
+                            .size(192.dp)
                             .graphicsLayer {
                                 val s = dropScale.value * idlePulse
+                                translationY = hopY.value
                                 scaleX = s * squashX.value
                                 scaleY = s * squashY.value
-                                rotationZ = wobbleDeg.value
+                                rotationZ = wobbleDeg.value + stage3Tremble
                             },
                     ) {
                         drawPixelEgg(
@@ -632,14 +612,15 @@ internal fun EggHatchOverlay(
                             spot = eggSpot,
                             crackStage = tapCount.coerceIn(0, 3),
                             glowColor = glow,
+                            overchargeWhite = overcharge.value,
                         )
                     }
                 } else {
-                    // Flying split eggshell halves fading out + live flapping skin springing in!
+                    // Flying jagged-split eggshell halves fading out!
                     if (burstProgress.value < 0.99f) {
                         Canvas(
                             modifier = Modifier
-                                .size(175.dp)
+                                .size(182.dp)
                                 .alpha((1f - burstProgress.value).coerceIn(0f, 1f)),
                         ) {
                             drawPixelEgg(
@@ -648,32 +629,27 @@ internal fun EggHatchOverlay(
                                 spot = eggSpot,
                                 crackStage = 3,
                                 glowColor = glow,
-                                splitOffsetPx = burstProgress.value * 110f,
+                                splitOffsetPx = burstProgress.value * 125f,
                             )
                         }
                     }
 
-                    // Radiant circle backdrop behind hatched bird
-                    Box(
+                    // Clean floating flapping bird reveal (no distracting border circle!)
+                    val bobY = sin(animClock * 5.2f) * 8f
+                    Image(
+                        bitmap = frames[wingFrame],
+                        contentDescription = skin.name,
+                        contentScale = ContentScale.Fit,
+                        filterQuality = FilterQuality.None,
                         modifier = Modifier
                             .size(176.dp)
                             .scale(revealScale.value)
-                            .background(glow.copy(alpha = 0.24f), RoundedCornerShape(88.dp))
-                            .border(4.dp, accent, RoundedCornerShape(88.dp)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Image(
-                            bitmap = frames[wingFrame],
-                            contentDescription = skin.name,
-                            contentScale = ContentScale.Fit,
-                            filterQuality = FilterQuality.None,
-                            modifier = Modifier.size(152.dp),
-                        )
-                    }
+                            .graphicsLayer { translationY = bobY },
+                    )
                 }
             }
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             if (!hatched) {
                 val prompt = when (tapCount) {
@@ -713,11 +689,15 @@ internal fun EggHatchOverlay(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "New ${skin.rarity.label.lowercase()} skin unlocked!",
+                        text = if (skin.isHardMode) {
+                            "Hard Mode ${skin.rarity.label.lowercase()} skin unlocked!"
+                        } else {
+                            "New ${skin.rarity.label.lowercase()} skin unlocked!"
+                        },
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
-                        color = ArcadeAmber,
+                        color = if (skin.isHardMode) ArcadeCoral else ArcadeAmber,
                         textAlign = TextAlign.Center,
                     )
                     Spacer(modifier = Modifier.height(14.dp))
@@ -745,12 +725,12 @@ internal fun EggHatchOverlay(
             }
         }
 
-        // Bright hatch flash overlay
+        // Bright tap / hatch flash overlay
         if (flashAlpha.value > 0.01f) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.White.copy(alpha = flashAlpha.value)),
+                    .background(flashColor.value.copy(alpha = flashAlpha.value)),
             )
         }
     }

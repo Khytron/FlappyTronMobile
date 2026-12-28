@@ -29,6 +29,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -49,7 +52,9 @@ import com.khytron.flappytron.data.BirdSkinSpec
 
 @Composable
 internal fun BirdSkinsOverlay(
-    bestPb: Int,
+    normalPb: Int,
+    hardPb: Int,
+    initialHardTab: Boolean,
     selectedSkinId: String,
     hatchedSkinIds: Set<String>,
     pixelFont: FontFamily,
@@ -57,8 +62,18 @@ internal fun BirdSkinsOverlay(
     onHatchEgg: (BirdSkinSpec) -> Unit,
     onClose: () -> Unit,
 ) {
-    val unlockedCount = BirdSkinCatalog.unlockedSkinsForPb(bestPb).size
-    val totalCount = BirdSkinCatalog.allSkins.size
+    var showHardTab by remember { mutableStateOf(initialHardTab) }
+    val activeSkins = if (showHardTab) BirdSkinCatalog.hardSkins else BirdSkinCatalog.normalSkins
+    val activePb = if (showHardTab) hardPb else normalPb
+    val totalUnlocked = BirdSkinCatalog.unlockedSkinsForPbs(normalPb, hardPb).size
+    val totalSkins = BirdSkinCatalog.allSkins.size
+
+    val normalPending = BirdSkinCatalog.normalSkins.count {
+        it.requiredPb > 0 && normalPb >= it.requiredPb && it.id !in hatchedSkinIds
+    }
+    val hardPending = BirdSkinCatalog.hardSkins.count {
+        it.requiredPb > 0 && hardPb >= it.requiredPb && it.id !in hatchedSkinIds
+    }
 
     Box(
         modifier = Modifier
@@ -75,22 +90,53 @@ internal fun BirdSkinsOverlay(
         ) {
             Box(
                 modifier = Modifier
-                    .background(ArcadePurple, RoundedCornerShape(4.dp))
+                    .background(if (showHardTab) ArcadeCoral else ArcadePurple, RoundedCornerShape(4.dp))
                     .border(2.dp, PanelBorder, RoundedCornerShape(4.dp))
                     .padding(horizontal = 14.dp, vertical = 5.dp),
             ) {
                 Text(
-                    text = "BIRD SKINS  ($unlockedCount/$totalCount)",
+                    text = "BIRD SKINS  ($totalUnlocked/$totalSkins)",
                     fontFamily = pixelFont,
                     fontSize = 20.sp,
                     color = Color.White,
                 )
             }
 
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // NORMAL / HARD tab switcher matching Leaderboard design
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                WardrobeTabButton(
+                    label = "NORMAL",
+                    selected = !showHardTab,
+                    selectedColor = ArcadeGreen,
+                    pendingEggs = normalPending,
+                    pixelFont = pixelFont,
+                    onClick = { showHardTab = false },
+                    modifier = Modifier.weight(1f),
+                )
+                WardrobeTabButton(
+                    label = "HARD",
+                    selected = showHardTab,
+                    selectedColor = ArcadeCoral,
+                    pendingEggs = hardPending,
+                    pixelFont = pixelFont,
+                    onClick = { showHardTab = true },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
             Spacer(modifier = Modifier.height(6.dp))
 
             Text(
-                text = "Best PB: $bestPb  -  Unlock eggs at PB 20 to 1000!",
+                text = if (showHardTab) {
+                    "Hard PB: $hardPb  -  Unlock eggs at Hard 20 to 1000!"
+                } else {
+                    "Normal PB: $normalPb  -  Unlock eggs at PB 20 to 1000!"
+                },
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold,
                 fontSize = 11.sp,
@@ -98,25 +144,25 @@ internal fun BirdSkinsOverlay(
                 textAlign = TextAlign.Center,
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 410.dp)
+                    .heightIn(max = 390.dp)
                     .background(PanelInset, RoundedCornerShape(8.dp))
                     .border(2.dp, PanelBevelBottom, RoundedCornerShape(8.dp))
                     .verticalScroll(rememberScrollState())
                     .padding(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                BirdSkinCatalog.allSkins.chunked(3).forEach { rowSkins ->
+                activeSkins.chunked(3).forEach { rowSkins ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         rowSkins.forEach { spec ->
-                            val isUnlocked = bestPb >= spec.requiredPb
+                            val isUnlocked = activePb >= spec.requiredPb
                             val isHatched = spec.requiredPb == 0 || spec.id in hatchedSkinIds
                             val isEquipped = spec.id == selectedSkinId
                             SkinWardrobeCard(
@@ -151,6 +197,54 @@ internal fun BirdSkinsOverlay(
                 onClick = onClose,
                 modifier = Modifier.fillMaxWidth(),
             )
+        }
+    }
+}
+
+@Composable
+private fun WardrobeTabButton(
+    label: String,
+    selected: Boolean,
+    selectedColor: Color,
+    pendingEggs: Int,
+    pixelFont: FontFamily,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (selected) selectedColor else PanelInset)
+            .border(2.dp, if (selected) PanelBorder else PanelBevelBottom, RoundedCornerShape(6.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Text(
+                text = label,
+                fontFamily = pixelFont,
+                fontSize = 15.sp,
+                color = if (selected) Color.White else FlappyDarkText,
+            )
+            if (pendingEggs > 0) {
+                Box(
+                    modifier = Modifier
+                        .background(ArcadeGold, RoundedCornerShape(8.dp))
+                        .border(1.5.dp, PanelBorder, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                ) {
+                    Text(
+                        text = "$pendingEggs",
+                        fontFamily = pixelFont,
+                        fontSize = 11.sp,
+                        color = FlappyDarkText,
+                    )
+                }
+            }
         }
     }
 }
@@ -245,7 +339,7 @@ private fun SkinWardrobeCard(
         Spacer(modifier = Modifier.height(4.dp))
 
         Text(
-            text = if (isUnlocked) spec.name else "PB ${spec.requiredPb}",
+            text = if (isUnlocked) spec.name else if (spec.isHardMode) "HARD ${spec.requiredPb}" else "PB ${spec.requiredPb}",
             fontFamily = pixelFont,
             fontSize = 11.sp,
             lineHeight = 13.sp,
