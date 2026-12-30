@@ -1,5 +1,6 @@
 package com.khytron.flappytron
 
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.os.Build
@@ -51,7 +52,11 @@ class MainActivity : ComponentActivity() {
         volumeControlStream = AudioManager.STREAM_MUSIC
         configureImmersiveSystemBars()
 
-        preferences = GamePreferences(applicationContext)
+        val isDebugBuild = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        preferences = GamePreferences(
+            context = applicationContext,
+            prefsName = if (isDebugBuild) "flappytron_dev_prefs" else "flappytron_prefs",
+        )
         eligibleNormalHighScoreState.intValue = preferences.eligibleNormalHighScore
         eligibleHardHighScoreState.intValue = preferences.eligibleHardHighScore
         soundController = SoundController(
@@ -82,10 +87,11 @@ class MainActivity : ComponentActivity() {
         gameEngine = FlappyGameEngine(
             initialHighScore = preferences.highScore,
             initialHardHighScore = preferences.hardHighScore,
+            devUnlockAll = isDebugBuild,
             onEvent = ::handleGameEvent,
         )
         val effectiveHardMode = preferences.hardModeEnabled &&
-            preferences.highScore >= FlappyGameEngine.HARD_MODE_UNLOCK_PB
+            (isDebugBuild || preferences.highScore >= FlappyGameEngine.HARD_MODE_UNLOCK_PB)
         if (preferences.hardModeEnabled && !effectiveHardMode) {
             preferences.hardModeEnabled = false
         }
@@ -150,6 +156,7 @@ class MainActivity : ComponentActivity() {
                 appUpdateManager = appUpdateManager,
                 selectedBirdSkinId = selectedBirdSkinId,
                 hatchedSkinIds = hatchedSkinIds,
+                devUnlockAll = isDebugBuild,
                 uiTheme = uiTheme,
                 mirrorModeEnabled = mirrorModeEnabled,
                 onSelectUiTheme = { nextTheme ->

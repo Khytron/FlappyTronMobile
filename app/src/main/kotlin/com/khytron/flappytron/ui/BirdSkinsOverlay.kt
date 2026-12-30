@@ -60,6 +60,7 @@ internal fun BirdSkinsOverlay(
     initialHardTab: Boolean,
     selectedSkinId: String,
     hatchedSkinIds: Set<String>,
+    devUnlockAll: Boolean = false,
     pixelFont: FontFamily,
     onSelectSkin: (BirdSkinSpec) -> Unit,
     onHatchEgg: (BirdSkinSpec) -> Unit,
@@ -68,14 +69,22 @@ internal fun BirdSkinsOverlay(
     var showHardTab by remember { mutableStateOf(initialHardTab) }
     val activeSkins = if (showHardTab) BirdSkinCatalog.hardSkins else BirdSkinCatalog.normalSkins
     val activePb = if (showHardTab) hardPb else normalPb
-    val totalUnlocked = BirdSkinCatalog.unlockedSkinsForPbs(normalPb, hardPb).size
     val totalSkins = BirdSkinCatalog.allSkins.size
+    val totalUnlocked = if (devUnlockAll) totalSkins else BirdSkinCatalog.unlockedSkinsForPbs(normalPb, hardPb).size
 
-    val normalPending = BirdSkinCatalog.normalSkins.count {
-        it.requiredPb > 0 && normalPb >= it.requiredPb && it.id !in hatchedSkinIds
+    val normalPending = if (devUnlockAll) {
+        0
+    } else {
+        BirdSkinCatalog.normalSkins.count {
+            it.requiredPb > 0 && normalPb >= it.requiredPb && it.id !in hatchedSkinIds
+        }
     }
-    val hardPending = BirdSkinCatalog.hardSkins.count {
-        it.requiredPb > 0 && hardPb >= it.requiredPb && it.id !in hatchedSkinIds
+    val hardPending = if (devUnlockAll) {
+        0
+    } else {
+        BirdSkinCatalog.hardSkins.count {
+            it.requiredPb > 0 && hardPb >= it.requiredPb && it.id !in hatchedSkinIds
+        }
     }
 
     Box(
@@ -165,8 +174,8 @@ internal fun BirdSkinsOverlay(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         rowSkins.forEach { spec ->
-                            val isUnlocked = activePb >= spec.requiredPb
-                            val isHatched = spec.requiredPb == 0 || spec.id in hatchedSkinIds
+                            val isUnlocked = devUnlockAll || activePb >= spec.requiredPb
+                            val isHatched = devUnlockAll || spec.requiredPb == 0 || spec.id in hatchedSkinIds
                             val isEquipped = spec.id == selectedSkinId
                             SkinWardrobeCard(
                                 spec = spec,

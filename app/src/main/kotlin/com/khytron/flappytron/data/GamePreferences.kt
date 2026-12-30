@@ -7,10 +7,13 @@ import androidx.core.content.edit
 import java.security.MessageDigest
 import java.util.UUID
 
-class GamePreferences(context: Context) {
+class GamePreferences(
+    context: Context,
+    prefsName: String = PREFS_NAME,
+) {
 
     private val appContext = context.applicationContext
-    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val prefs = appContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
 
     var highScore: Int
         get() = prefs.getInt(KEY_HIGH_SCORE, 0)

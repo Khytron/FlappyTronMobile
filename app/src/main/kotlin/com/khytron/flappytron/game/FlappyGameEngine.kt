@@ -86,6 +86,7 @@ data class PipePair(
 class FlappyGameEngine(
     initialHighScore: Int = 0,
     initialHardHighScore: Int = 0,
+    private val devUnlockAll: Boolean = false,
     private val random: Random = Random.Default,
     private val onEvent: (GameEvent) -> Unit = {},
 ) {
@@ -231,7 +232,7 @@ class FlappyGameEngine(
     var hardMode: Boolean = false
         private set
     val isHardModeUnlocked: Boolean
-        get() = normalHighScore >= HARD_MODE_UNLOCK_PB
+        get() = devUnlockAll || normalHighScore >= HARD_MODE_UNLOCK_PB
     val currentStartSpeedMultiplier: Float
         get() = if (hardMode) HARD_START_SPEED_MULTIPLIER else 1.0f
     val currentMaxSpeedMultiplier: Float

@@ -180,6 +180,7 @@ fun FlappyTronScreen(
     appUpdateManager: AppUpdateManager? = null,
     selectedBirdSkinId: String = BirdSkinCatalog.DEFAULT_SKIN_ID,
     hatchedSkinIds: Set<String> = setOf(BirdSkinCatalog.DEFAULT_SKIN_ID),
+    devUnlockAll: Boolean = false,
     uiTheme: AppUiTheme = AppUiTheme.CLASSIC,
     mirrorModeEnabled: Boolean = false,
     onSelectUiTheme: (AppUiTheme) -> Unit = {},
@@ -227,7 +228,7 @@ fun FlappyTronScreen(
     var updateDismissed by remember { mutableStateOf(false) }
     var updateDialogPhase by remember { mutableStateOf<UpdateDialogPhase>(UpdateDialogPhase.Available) }
     val lifecycleOwner = LocalLifecycleOwner.current
-    val isHardModeUnlocked = observedNormalHighScore >= FlappyGameEngine.HARD_MODE_UNLOCK_PB
+    val isHardModeUnlocked = devUnlockAll || observedNormalHighScore >= FlappyGameEngine.HARD_MODE_UNLOCK_PB
     var activeDeckTitle by remember { mutableStateOf(flashcardRepository?.getActiveDeck()?.title ?: "") }
     var activeDeckIsCustom by remember { mutableStateOf(flashcardRepository?.getActiveDeck()?.isDefault == false) }
     var showUploadDialog by remember { mutableStateOf(false) }
@@ -272,7 +273,7 @@ fun FlappyTronScreen(
             if (engine.phase == GamePhase.PLAYING) {
                 hasUploadedCurrentPb = false
             }
-            if (engine.phase == GamePhase.GAME_OVER) {
+            if (engine.phase == GamePhase.GAME_OVER && !devUnlockAll) {
                 val newEggs = BirdSkinCatalog.pendingEggsToHatch(
                     normalPb = engine.normalHighScore,
                     hardPb = engine.hardHighScore,
@@ -318,8 +319,9 @@ fun FlappyTronScreen(
         syncObservedState()
     }
 
-    // Silently recover existing cloud scores & reserved username on launch (e.g. after reinstall)
-    LaunchedEffect(leaderboardRepository) {
+    // Silently recover existing cloud scores & reserved username on launch (release builds only)
+    LaunchedEffect(leaderboardRepository, devUnlockAll) {
+        if (devUnlockAll) return@LaunchedEffect
         val synced = leaderboardRepository?.syncCurrentPlayerFromCloud() ?: return@LaunchedEffect
         onUploadedScoreUpdated(false, synced.normalScore)
         onUploadedScoreUpdated(true, synced.hardScore)
@@ -357,11 +359,15 @@ fun FlappyTronScreen(
         }
     }
 
-    val pendingEggsCount = BirdSkinCatalog.pendingEggsToHatch(
-        normalPb = observedNormalHighScore,
-        hardPb = observedHardHighScore,
-        hatchedSkinIds = hatchedSkinIds,
-    ).size
+    val pendingEggsCount = if (devUnlockAll) {
+        0
+    } else {
+        BirdSkinCatalog.pendingEggsToHatch(
+            normalPb = observedNormalHighScore,
+            hardPb = observedHardHighScore,
+            hatchedSkinIds = hatchedSkinIds,
+        ).size
+    }
     val activeHatchingEgg = hatchingEggQueue.firstOrNull()
 
     // Guard GameOverOverlay MENU/EXIT taps immediately after closing an Egg Hatch reveal!
@@ -752,6 +758,7 @@ fun FlappyTronScreen(
                 initialHardTab = hardModeEnabled,
                 selectedSkinId = selectedBirdSkinId,
                 hatchedSkinIds = hatchedSkinIds,
+                devUnlockAll = devUnlockAll,
                 pixelFont = pixelFont,
                 onSelectSkin = { spec ->
                     onSelectBirdSkin(spec.id)
@@ -1024,10 +1031,10 @@ private fun TopHudOverlay(
     )
 
     Box(modifier = modifier) {
-        // Left column: unified retro square buttons (Exit/Pause/Resume -> Volume -> Trophy)
+        // Left column: unified retro square buttons (Exit/Pause/Resume -> Music -> SFX -> Trophy -> Flashcards -> Skins -> Settings)
         Column(
             modifier = Modifier.align(Alignment.TopStart),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             when (phase) {
@@ -1080,6 +1087,10 @@ private fun TopHudOverlay(
                     size = 44.dp,
                     pendingEggCount = pendingEggCount,
                     onClick = onSkinsClick,
+                )
+                PixelSettingsIconButton(
+                    size = 44.dp,
+                    onClick = onSettingsClick,
                 )
             }
         }
@@ -1236,11 +1247,6 @@ private fun TopHudOverlay(
                         color = textColor,
                     )
                 }
-
-                PixelSettingsIconButton(
-                    size = 44.dp,
-                    onClick = onSettingsClick,
-                )
             }
         }
     }
