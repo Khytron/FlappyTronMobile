@@ -64,9 +64,11 @@ internal fun PixelSettingsIconButton(
 @Composable
 internal fun SettingsOverlay(
     uiTheme: AppUiTheme,
+    graphicsQuality: GraphicsQuality,
     mirrorModeEnabled: Boolean,
     pixelFont: FontFamily,
     onSelectTheme: (AppUiTheme) -> Unit,
+    onSelectGraphicsQuality: (GraphicsQuality) -> Unit,
     onToggleMirrorMode: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -145,7 +147,59 @@ internal fun SettingsOverlay(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Section 2: Mirror Mode toggle (instant live preview of bird facing left!)
+            // Section 2: Graphics Quality selector (Low / Medium / High — live preview!)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(PanelInset, RoundedCornerShape(8.dp))
+                    .border(2.dp, PanelBevelBottom, RoundedCornerShape(8.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "GRAPHICS",
+                    fontFamily = pixelFont,
+                    fontSize = 16.sp,
+                    color = AccentGreenText,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    GraphicsQuality.entries.forEach { quality ->
+                        val selected = quality == graphicsQuality
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (selected) ArcadeGreen else PanelParchment)
+                                .border(2.dp, if (selected) PanelBorder else PanelBevelBottom, RoundedCornerShape(6.dp))
+                                .clickable { onSelectGraphicsQuality(quality) }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = quality.label,
+                                fontFamily = pixelFont,
+                                fontSize = 14.sp,
+                                color = if (selected) Color.White else FlappyDarkText,
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = graphicsQuality.description,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    color = FlappyDarkText,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Section 3: Mirror Mode toggle (instant live preview of bird facing left!)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

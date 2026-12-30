@@ -179,6 +179,12 @@ class GamePreferences(
             prefs.edit { putBoolean(KEY_MIRROR_MODE, value) }
         }
 
+    var graphicsQualityId: String
+        get() = prefs.getString(KEY_GRAPHICS_QUALITY, DEFAULT_GRAPHICS_QUALITY) ?: DEFAULT_GRAPHICS_QUALITY
+        set(value) {
+            prefs.edit { putString(KEY_GRAPHICS_QUALITY, value) }
+        }
+
     companion object {
         private const val PREFS_NAME = "flappytron_prefs"
         private const val KEY_HIGH_SCORE = "high_score"
@@ -200,7 +206,9 @@ class GamePreferences(
         private const val KEY_HATCHED_SKIN_IDS = "hatched_skin_ids"
         private const val KEY_UI_THEME = "ui_theme"
         private const val KEY_MIRROR_MODE = "mirror_mode_enabled"
+        private const val KEY_GRAPHICS_QUALITY = "graphics_quality"
         const val DEFAULT_UI_THEME = "classic"
+        const val DEFAULT_GRAPHICS_QUALITY = "medium"
         private const val LEGACY_EMULATOR_ANDROID_ID = "9774d56d682e549c"
         private const val HEX_CHARS = "0123456789abcdef"
         const val DEFAULT_FLASHCARD_DECK_ID = "default_science"

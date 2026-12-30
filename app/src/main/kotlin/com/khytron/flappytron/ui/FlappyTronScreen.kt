@@ -182,8 +182,10 @@ fun FlappyTronScreen(
     hatchedSkinIds: Set<String> = setOf(BirdSkinCatalog.DEFAULT_SKIN_ID),
     devUnlockAll: Boolean = false,
     uiTheme: AppUiTheme = AppUiTheme.CLASSIC,
+    graphicsQuality: GraphicsQuality = GraphicsQuality.MEDIUM,
     mirrorModeEnabled: Boolean = false,
     onSelectUiTheme: (AppUiTheme) -> Unit = {},
+    onSelectGraphicsQuality: (GraphicsQuality) -> Unit = {},
     onToggleMirrorMode: () -> Unit = {},
     onSelectBirdSkin: (String) -> Unit = {},
     onMarkSkinHatched: (String) -> Unit = {},
@@ -437,17 +439,35 @@ fun FlappyTronScreen(
                 update = { view ->
                     view.inputBlockedByModal = anyModalOpen
                     view.setBirdSkin(selectedBirdSkinId)
+                    view.setGraphicsQuality(graphicsQuality)
                     view.setMirrorMode(mirrorModeEnabled)
                 },
                 modifier = Modifier.fillMaxSize(),
             )
 
-        // Start Menu visual overlay (below TopHudOverlay so top-left buttons always win taps)
+        // Start Menu visual overlay (below TopHudOverlay so top buttons always win taps)
         if (observedPhase == GamePhase.MENU) {
             StartMenuOverlay(
                 pixelFont = pixelFont,
                 activeDeckTitle = activeDeckTitle,
                 activeDeckIsCustom = activeDeckIsCustom,
+                pendingEggCount = pendingEggsCount,
+                onLeaderboardClick = {
+                    leaderboardTabHard = hardModeEnabled
+                    showLeaderboardDialog = true
+                    refreshLeaderboard(hardModeEnabled)
+                },
+                onFlashcardsClick = {
+                    if (flashcardRepository != null) {
+                        showFlashcardsDialog = true
+                    }
+                },
+                onSkinsClick = {
+                    showSkinsDialog = true
+                },
+                onSettingsClick = {
+                    showSettingsDialog = true
+                },
             )
         }
 
@@ -738,13 +758,15 @@ fun FlappyTronScreen(
             )
         }
 
-        // Settings modal (UI Theme & Mirror Mode)
+        // Settings modal (UI Theme, Graphics Quality & Mirror Mode)
         if (showSettingsDialog) {
             SettingsOverlay(
                 uiTheme = uiTheme,
+                graphicsQuality = graphicsQuality,
                 mirrorModeEnabled = mirrorModeEnabled,
                 pixelFont = pixelFont,
                 onSelectTheme = onSelectUiTheme,
+                onSelectGraphicsQuality = onSelectGraphicsQuality,
                 onToggleMirrorMode = onToggleMirrorMode,
                 onClose = { showSettingsDialog = false },
             )
@@ -1031,20 +1053,13 @@ private fun TopHudOverlay(
     )
 
     Box(modifier = modifier) {
-        // Left column: unified retro square buttons (Exit/Pause/Resume -> Music -> SFX -> Trophy -> Flashcards -> Skins -> Settings)
+        // Left column: clean minimal audio/pause controls ONLY (modern mobile HUD!)
         Column(
             modifier = Modifier.align(Alignment.TopStart),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             when (phase) {
-                GamePhase.MENU -> {
-                    PixelExitIconButton(
-                        size = 44.dp,
-                        onClick = onExitClick,
-                    )
-                }
-
                 GamePhase.PLAYING -> {
                     PixelPauseIconButton(
                         size = 44.dp,
@@ -1073,46 +1088,28 @@ private fun TopHudOverlay(
                 size = 44.dp,
                 onClick = onSfxVolumeClick,
             )
-
-            if (phase == GamePhase.MENU) {
-                PixelTrophyIconButton(
-                    size = 44.dp,
-                    onClick = onLeaderboardClick,
-                )
-                PixelFlashcardsIconButton(
-                    size = 44.dp,
-                    onClick = onFlashcardsClick,
-                )
-                PixelSkinsIconButton(
-                    size = 44.dp,
-                    pendingEggCount = pendingEggCount,
-                    onClick = onSkinsClick,
-                )
-                PixelSettingsIconButton(
-                    size = 44.dp,
-                    onClick = onSettingsClick,
-                )
-            }
         }
 
-        // Center: Retro framed score badge + speed pill + active game mode pill (no counter)
+        // Center: Retro framed score badge (hidden on MENU so title sky stays clean!)
         Column(
             modifier = Modifier.align(Alignment.TopCenter),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            RetroHudBadge(
-                modifier = Modifier.scale(scoreScale),
-                horizontalPadding = 16.dp,
-                verticalPadding = 4.dp,
-            ) {
-                Text(
-                    text = score.toString(),
-                    fontFamily = pixelFont,
-                    fontSize = 36.sp,
-                    color = FlappyDarkText,
-                    textAlign = TextAlign.Center,
-                )
+            if (phase != GamePhase.MENU) {
+                RetroHudBadge(
+                    modifier = Modifier.scale(scoreScale),
+                    horizontalPadding = 16.dp,
+                    verticalPadding = 4.dp,
+                ) {
+                    Text(
+                        text = score.toString(),
+                        fontFamily = pixelFont,
+                        fontSize = 36.sp,
+                        color = FlappyDarkText,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
 
             if (phase == GamePhase.PLAYING && (speedMultiplier > 1.05f || hardModeEnabled || mirrorModeEnabled)) {
@@ -1257,6 +1254,11 @@ private fun StartMenuOverlay(
     pixelFont: FontFamily,
     activeDeckTitle: String = "",
     activeDeckIsCustom: Boolean = false,
+    pendingEggCount: Int = 0,
+    onLeaderboardClick: () -> Unit = {},
+    onFlashcardsClick: () -> Unit = {},
+    onSkinsClick: () -> Unit = {},
+    onSettingsClick: () -> Unit = {},
 ) {
     val pulseTransition = rememberInfiniteTransition(label = "tapPromptPulse")
     val promptAlpha by pulseTransition.animateFloat(
@@ -1278,7 +1280,7 @@ private fun StartMenuOverlay(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
-                .padding(top = 108.dp),
+                .padding(top = 128.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1309,22 +1311,81 @@ private fun StartMenuOverlay(
             }
         }
 
-        Box(
+        // Bottom CTA + Modern Mobile 4-Icon Navigation Dock!
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 112.dp)
-                .alpha(promptAlpha),
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+                .padding(bottom = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            RetroHudBadge(horizontalPadding = 18.dp, verticalPadding = 8.dp) {
-                Text(
-                    text = "TAP ANYWHERE TO PLAY",
-                    fontFamily = pixelFont,
-                    fontSize = 20.sp,
-                    color = FlappyDarkText,
-                    textAlign = TextAlign.Center,
-                )
+            Box(modifier = Modifier.alpha(promptAlpha)) {
+                RetroHudBadge(horizontalPadding = 18.dp, verticalPadding = 8.dp) {
+                    Text(
+                        text = "TAP ANYWHERE TO PLAY",
+                        fontFamily = pixelFont,
+                        fontSize = 20.sp,
+                        color = FlappyDarkText,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+
+            // Sleek framed Bottom Navigation Dock (Ranks, Decks, Skins, Config)
+            Row(
+                modifier = Modifier
+                    .widthIn(max = 368.dp)
+                    .fillMaxWidth()
+                    .background(PanelParchment.copy(alpha = 0.94f), RoundedCornerShape(14.dp))
+                    .border(3.dp, PanelBorder, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MenuDockItem(label = "RANKS", pixelFont = pixelFont, modifier = Modifier.weight(1f)) {
+                    PixelTrophyIconButton(size = 46.dp, onClick = onLeaderboardClick)
+                }
+                MenuDockItem(label = "DECKS", pixelFont = pixelFont, modifier = Modifier.weight(1f)) {
+                    PixelFlashcardsIconButton(size = 46.dp, onClick = onFlashcardsClick)
+                }
+                MenuDockItem(label = "SKINS", pixelFont = pixelFont, modifier = Modifier.weight(1f)) {
+                    PixelSkinsIconButton(
+                        size = 46.dp,
+                        pendingEggCount = pendingEggCount,
+                        onClick = onSkinsClick,
+                    )
+                }
+                MenuDockItem(label = "CONFIG", pixelFont = pixelFont, modifier = Modifier.weight(1f)) {
+                    PixelSettingsIconButton(size = 46.dp, onClick = onSettingsClick)
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun MenuDockItem(
+    label: String,
+    pixelFont: FontFamily,
+    modifier: Modifier = Modifier,
+    icon: @Composable () -> Unit,
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        icon()
+        Text(
+            text = label,
+            fontFamily = pixelFont,
+            fontSize = 11.sp,
+            color = FlappyDarkText,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+        )
     }
 }
 
@@ -1873,7 +1934,7 @@ private fun GameOverOverlay(
                 }
             }
 
-            // Main Menu + Leaderboard Trophy + Matching Exit icon
+            // Main Menu + Leaderboard Trophy (no Exit button — system Back exits!)
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1881,17 +1942,13 @@ private fun GameOverOverlay(
                 RetroTextButton(
                     label = "MENU",
                     pixelFont = pixelFont,
-                    width = 148.dp,
+                    width = 168.dp,
                     height = 68.dp,
                     onClick = onMainMenuClick,
                 )
                 PixelTrophyIconButton(
                     size = 68.dp,
                     onClick = onLeaderboardClick,
-                )
-                PixelExitIconButton(
-                    size = 68.dp,
-                    onClick = onExitClick,
                 )
             }
         }
@@ -3004,6 +3061,7 @@ private fun MainMenuSkinsButtonPreview() {
             pixelFont = pixelFont,
             activeDeckTitle = "",
             activeDeckIsCustom = false,
+            pendingEggCount = 2,
         )
         TopHudOverlay(
             phase = GamePhase.MENU,

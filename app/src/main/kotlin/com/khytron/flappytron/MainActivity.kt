@@ -33,6 +33,7 @@ import com.khytron.flappytron.game.GameEvent
 import com.khytron.flappytron.game.GamePhase
 import com.khytron.flappytron.ui.AppUiTheme
 import com.khytron.flappytron.ui.FlappyTronScreen
+import com.khytron.flappytron.ui.GraphicsQuality
 
 class MainActivity : ComponentActivity() {
 
@@ -111,6 +112,7 @@ class MainActivity : ComponentActivity() {
             var selectedBirdSkinId by remember { mutableStateOf(preferences.selectedBirdSkinId) }
             var hatchedSkinIds by remember { mutableStateOf(preferences.hatchedSkinIds) }
             var uiTheme by remember { mutableStateOf(AppUiTheme.fromId(preferences.uiThemeId)) }
+            var graphicsQuality by remember { mutableStateOf(GraphicsQuality.fromId(preferences.graphicsQualityId)) }
             var mirrorModeEnabled by remember { mutableStateOf(preferences.mirrorModeEnabled) }
             val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -158,10 +160,15 @@ class MainActivity : ComponentActivity() {
                 hatchedSkinIds = hatchedSkinIds,
                 devUnlockAll = isDebugBuild,
                 uiTheme = uiTheme,
+                graphicsQuality = graphicsQuality,
                 mirrorModeEnabled = mirrorModeEnabled,
                 onSelectUiTheme = { nextTheme ->
                     uiTheme = nextTheme
                     preferences.uiThemeId = nextTheme.id
+                },
+                onSelectGraphicsQuality = { nextQuality ->
+                    graphicsQuality = nextQuality
+                    preferences.graphicsQualityId = nextQuality.id
                 },
                 onToggleMirrorMode = {
                     val next = !mirrorModeEnabled
