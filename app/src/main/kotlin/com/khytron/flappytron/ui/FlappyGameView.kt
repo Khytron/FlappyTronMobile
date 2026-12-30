@@ -159,6 +159,8 @@ class FlappyGameView(
     private val hdBottomDepthPaint = Paint(Paint.DITHER_FLAG)
     private val hdSunRayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val hdCloudPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val hdCelestialPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val hdCelestialStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val hdVignettePaint = Paint(Paint.DITHER_FLAG)
     private val birdShadowPaint = Paint().apply {
         isFilterBitmap = false
@@ -774,10 +776,8 @@ class FlappyGameView(
             bx += bgPixelW
         }
 
-        // 2a. HIGH Graphics: Continuous upper-sky depth glaze + soft Sun/Moon + drifting clouds
-        // (Drawn AFTER curBgBmp so nothing is ever clipped or sliced by bgTopY!)
+        // 2a. HIGH Graphics: Continuous upper-sky depth glaze + 26 unique biome celestial landmarks & matched clouds
         if (isHigh) {
-            val skyStyleBiome = if (isBlending && blend >= 0.5f) nextBiome else curBiome
             val atmoH = (groundTopScreenY * 0.42f).coerceAtLeast(1f)
             if (abs(cachedTopAtmoH - atmoH) > 1f || cachedTopAtmoColor != skyColor) {
                 cachedTopAtmoH = atmoH
@@ -795,61 +795,15 @@ class FlappyGameView(
             }
             canvas.drawRect(0f, 0f, w.toFloat(), atmoH, hdTopAtmospherePaint)
 
-            val sunX = w * 0.78f
-            val sunY = groundTopScreenY * 0.19f
-            val sunColor = if (skyStyleBiome.spec.hasMovingStars) 0xFFE6ECFF.toInt() else 0xFFFFF4C4.toInt()
-            val shaftEndY = groundTopScreenY * 0.62f
-            if (cachedSunW != w || abs(cachedSunGroundY - groundTopScreenY) > 1f || cachedSunColor != sunColor) {
-                cachedSunW = w
-                cachedSunGroundY = groundTopScreenY
-                cachedSunColor = sunColor
-                hdSunRayShader = LinearGradient(
-                    sunX, sunY, sunX - w * 0.24f, shaftEndY,
-                    intArrayOf(
-                        Color.argb(26, Color.red(sunColor), Color.green(sunColor), Color.blue(sunColor)),
-                        Color.argb(0, Color.red(sunColor), Color.green(sunColor), Color.blue(sunColor)),
-                    ),
-                    floatArrayOf(0f, 1f),
-                    Shader.TileMode.CLAMP,
-                )
-            }
-            hdSunRayPaint.shader = hdSunRayShader
-            for (r in 0 until 2) {
-                val drift = sin(ambientClockSeconds * 0.26f + r * 1.6f) * w * 0.03f
-                val bx0 = sunX - 18f + r * 52f + drift
-                hdRayPath.reset()
-                hdRayPath.moveTo(bx0, sunY)
-                hdRayPath.lineTo(bx0 + 34f, sunY)
-                hdRayPath.lineTo(bx0 - w * 0.24f, shaftEndY)
-                hdRayPath.lineTo(bx0 - w * 0.34f, shaftEndY)
-                hdRayPath.close()
-                canvas.drawPath(hdRayPath, hdSunRayPaint)
-            }
-            hdSunRayPaint.shader = null
-            hdSunRayPaint.color = Color.argb(34, Color.red(sunColor), Color.green(sunColor), Color.blue(sunColor))
-            canvas.drawCircle(sunX, sunY, w * 0.15f, hdSunRayPaint)
-            hdSunRayPaint.color = Color.argb(66, Color.red(sunColor), Color.green(sunColor), Color.blue(sunColor))
-            canvas.drawCircle(sunX, sunY, w * 0.09f, hdSunRayPaint)
-            hdSunRayPaint.color = Color.argb(175, 255, 255, 245)
-            canvas.drawCircle(sunX, sunY, w * 0.05f, hdSunRayPaint)
-
-            // 3 soft drifting upper-sky clouds cleanly inside groundTopScreenY * 0.14..0.30
-            hdCloudPaint.color = if (skyStyleBiome.spec.hasMovingStars) {
-                Color.argb(20, 190, 210, 255)
-            } else {
-                Color.argb(56, 255, 255, 255)
-            }
-            for (ci in 0 until 3) {
-                val cW = w * (0.23f + (ci % 2) * 0.07f)
-                val cH = cW * 0.23f
-                val cSpeed = 13f + ci * 4.5f
-                val cx = w + cW - ((ambientClockSeconds * cSpeed + ci * w * 0.48f) % (w + cW * 2f))
-                val cy = groundTopScreenY * (0.14f + ci * 0.08f)
-                hdOvalRect.set(cx - cW * 0.5f, cy - cH * 0.5f, cx + cW * 0.5f, cy + cH * 0.5f)
-                canvas.drawRoundRect(hdOvalRect, cH * 0.5f, cH * 0.5f, hdCloudPaint)
-                hdOvalRect.set(cx - cW * 0.28f, cy - cH * 0.85f, cx + cW * 0.24f, cy + cH * 0.18f)
-                canvas.drawRoundRect(hdOvalRect, cH * 0.5f, cH * 0.5f, hdCloudPaint)
-            }
+            drawHighSkyCelestialAndClouds(
+                canvas = canvas,
+                w = w.toFloat(),
+                groundY = groundTopScreenY,
+                curIdx = curIdx,
+                nextIdx = nextIdx,
+                blend = blend,
+                isBlending = isBlending,
+            )
         }
 
         // 2b. Lightweight per-biome animated atmospheric particles
@@ -2146,7 +2100,592 @@ class FlappyGameView(
         canvas.drawRect(cx + 28f, groundTopY - 5f, cx + 34f, groundTopY + 1f, solidPaint)
     }
 
+    private fun argbScaled(baseAlpha: Int, rgb: Int, scale: Float): Int {
+        val a = (baseAlpha * scale).roundToInt().coerceIn(0, 255)
+        return (a shl 24) or (rgb and 0x00FFFFFF)
+    }
+
+    private fun drawHighSkyCelestialAndClouds(
+        canvas: Canvas,
+        w: Float,
+        groundY: Float,
+        curIdx: Int,
+        nextIdx: Int,
+        blend: Float,
+        isBlending: Boolean,
+    ) {
+        val activeBiomeIdx = if (isBlending && blend >= 0.5f) nextIdx else curIdx
+        val alphaScale = when {
+            !isBlending -> 1f
+            blend >= 0.5f -> ((blend - 0.5f) * 2f).coerceIn(0f, 1f)
+            else -> ((0.5f - blend) * 2f).coerceIn(0f, 1f)
+        }
+        if (alphaScale <= 0.02f) return
+
+        drawBiomeCelestial(canvas, w, groundY, activeBiomeIdx, alphaScale)
+        drawBiomeSkyClouds(canvas, w, groundY, activeBiomeIdx, alphaScale)
+    }
+
+    private fun drawCelestialShafts(
+        canvas: Canvas,
+        w: Float,
+        groundY: Float,
+        cx: Float,
+        cy: Float,
+        shaftRgb: Int,
+        baseAlpha: Int,
+        alphaScale: Float,
+        shaftCount: Int = 2,
+    ) {
+        val shaftEndY = groundY * 0.62f
+        val wi = w.roundToInt()
+        val colorKey = (baseAlpha shl 24) or (shaftRgb and 0x00FFFFFF)
+        if (cachedSunW != wi || abs(cachedSunGroundY - groundY) > 1f || cachedSunColor != colorKey) {
+            cachedSunW = wi
+            cachedSunGroundY = groundY
+            cachedSunColor = colorKey
+            hdSunRayShader = LinearGradient(
+                cx, cy, cx - w * 0.24f, shaftEndY,
+                intArrayOf(
+                    Color.argb(baseAlpha, Color.red(shaftRgb), Color.green(shaftRgb), Color.blue(shaftRgb)),
+                    Color.argb(0, Color.red(shaftRgb), Color.green(shaftRgb), Color.blue(shaftRgb)),
+                ),
+                floatArrayOf(0f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        hdSunRayPaint.shader = hdSunRayShader
+        hdSunRayPaint.alpha = (255f * alphaScale).roundToInt().coerceIn(0, 255)
+        for (r in 0 until shaftCount) {
+            val drift = sin(ambientClockSeconds * 0.26f + r * 1.6f) * w * 0.03f
+            val bx0 = cx - 18f + r * 52f + drift
+            hdRayPath.reset()
+            hdRayPath.moveTo(bx0, cy)
+            hdRayPath.lineTo(bx0 + 34f, cy)
+            hdRayPath.lineTo(bx0 - w * 0.24f, shaftEndY)
+            hdRayPath.lineTo(bx0 - w * 0.34f, shaftEndY)
+            hdRayPath.close()
+            canvas.drawPath(hdRayPath, hdSunRayPaint)
+        }
+        hdSunRayPaint.shader = null
+        hdSunRayPaint.alpha = 255
+    }
+
+    private fun drawStarGlint(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        arm: Float,
+        thickness: Float,
+        colorArgb: Int,
+    ) {
+        hdCelestialPaint.color = colorArgb
+        canvas.drawRect(cx - arm, cy - thickness * 0.5f, cx + arm, cy + thickness * 0.5f, hdCelestialPaint)
+        canvas.drawRect(cx - thickness * 0.5f, cy - arm, cx + thickness * 0.5f, cy + arm, hdCelestialPaint)
+    }
+
+    private fun drawBiomeCelestial(
+        canvas: Canvas,
+        w: Float,
+        groundY: Float,
+        biomeIndex: Int,
+        alphaScale: Float,
+    ) {
+        val cx = w * 0.77f
+        val cy = groundY * 0.19f
+        val r = w * 0.056f
+        val clock = ambientClockSeconds
+
+        when (biomeIndex) {
+            0 -> { // Sunny Meadow — classic warm golden sun + soft diagonal sunbeams
+                drawCelestialShafts(canvas, w, groundY, cx, cy, 0xFFF4C4, 28, alphaScale)
+                hdCelestialPaint.color = argbScaled(36, 0xFFF4C4, alphaScale)
+                canvas.drawCircle(cx, cy, r * 2.7f, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(70, 0xFFF4C4, alphaScale)
+                canvas.drawCircle(cx, cy, r * 1.65f, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(195, 0xFFFFF5, alphaScale)
+                canvas.drawCircle(cx, cy, r * 0.96f, hdCelestialPaint)
+            }
+
+            1 -> { // Amber Autumn — low harvest amber-orange sunset sun + crimson-gold rays
+                val ay = cy + groundY * 0.045f
+                drawCelestialShafts(canvas, w, groundY, cx, ay, 0xFF9C4D, 32, alphaScale)
+                hdCelestialPaint.color = argbScaled(42, 0xFF5A26, alphaScale)
+                canvas.drawCircle(cx, ay, r * 2.9f, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(88, 0xFF9E42, alphaScale)
+                canvas.drawCircle(cx, ay, r * 1.75f, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(210, 0xFFD98A, alphaScale)
+                canvas.drawCircle(cx, ay, r * 1.05f, hdCelestialPaint)
+            }
+
+            2 -> { // Abyssal Magma — cracked volcanic blood moon / molten core
+                val pulse = 0.9f + 0.1f * sin(clock * 2.4f)
+                hdCelestialPaint.color = argbScaled(52, 0xCC2218, alphaScale)
+                canvas.drawCircle(cx, cy, r * 2.5f * pulse, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(95, 0xFF5A1F, alphaScale)
+                canvas.drawCircle(cx, cy, r * 1.48f, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(230, 0xFF7B24, alphaScale)
+                canvas.drawCircle(cx, cy, r * 1.06f, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(215, 0xFFE066, alphaScale)
+                canvas.drawCircle(cx - r * 0.18f, cy - r * 0.18f, r * 0.42f, hdCelestialPaint)
+                // Dark volcanic crust fissures across the molten face
+                hdCelestialPaint.color = argbScaled(210, 0x2B0C10, alphaScale)
+                canvas.drawRect(cx - r * 0.85f, cy + r * 0.08f, cx + r * 0.72f, cy + r * 0.22f, hdCelestialPaint)
+                canvas.drawRect(cx - r * 0.35f, cy - r * 0.65f, cx + r * 0.55f, cy - r * 0.48f, hdCelestialPaint)
+                canvas.drawRect(cx - r * 0.15f, cy + r * 0.44f, cx + r * 0.65f, cy + r * 0.58f, hdCelestialPaint)
+            }
+
+            3 -> { // Astral Void — tilted ringed violet exoplanet
+                hdCelestialPaint.color = argbScaled(48, 0xA855F7, alphaScale)
+                canvas.drawCircle(cx, cy, r * 2.3f, hdCelestialPaint)
+                // Back half of tilted ring
+                canvas.save()
+                canvas.rotate(-22f, cx, cy)
+                hdCelestialStrokePaint.color = argbScaled(150, 0xE0B3FF, alphaScale)
+                hdCelestialStrokePaint.strokeWidth = r * 0.22f
+                hdOvalRect.set(cx - r * 2.0f, cy - r * 0.48f, cx + r * 2.0f, cy + r * 0.48f)
+                canvas.drawArc(hdOvalRect, 180f, 180f, false, hdCelestialStrokePaint)
+                canvas.restore()
+                // Planet sphere + dark shadowed crescent
+                hdCelestialPaint.color = argbScaled(235, 0x7C3AED, alphaScale)
+                canvas.drawCircle(cx, cy, r * 1.02f, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(175, 0xD8B4FE, alphaScale)
+                canvas.drawCircle(cx - r * 0.26f, cy - r * 0.24f, r * 0.56f, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(165, 0x1E1038, alphaScale)
+                canvas.drawCircle(cx + r * 0.30f, cy + r * 0.22f, r * 0.80f, hdCelestialPaint)
+                // Front half of tilted ring
+                canvas.save()
+                canvas.rotate(-22f, cx, cy)
+                hdCelestialStrokePaint.color = argbScaled(195, 0x93E5FF, alphaScale)
+                hdCelestialStrokePaint.strokeWidth = r * 0.20f
+                hdOvalRect.set(cx - r * 2.0f, cy - r * 0.48f, cx + r * 2.0f, cy + r * 0.48f)
+                canvas.drawArc(hdOvalRect, 0f, 180f, false, hdCelestialStrokePaint)
+                canvas.restore()
+            }
+
+            4 -> { // Celestial Aurora — glowing emerald-cyan crescent moon
+                val pulse = 0.85f + 0.15f * sin(clock * 1.8f)
+                hdCelestialPaint.color = argbScaled(42, 0x52FFBE, alphaScale)
+                canvas.drawCircle(cx, cy, r * 2.4f * pulse, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(75, 0x7CF7FF, alphaScale)
+                canvas.drawCircle(cx, cy, r * 1.5f, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(230, 0xD6FFF5, alphaScale)
+                canvas.drawCircle(cx, cy, r * 1.0f, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(255, 0x061326, alphaScale)
+                canvas.drawCircle(cx + r * 0.42f, cy - r * 0.14f, r * 0.86f, hdCelestialPaint)
+                drawStarGlint(canvas, cx - r * 1.35f, cy - r * 0.7f, r * 0.32f, 3f, argbScaled(210, 0xFFE57F, alphaScale))
+            }
+
+            5 -> { // Sakura Spring — pastel rose-blush spring sun
+                hdCelestialPaint.color = argbScaled(52, 0xFFC2DA, alphaScale)
+                canvas.drawCircle(cx, cy, r * 2.6f, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(88, 0xFFE4EE, alphaScale)
+                canvas.drawCircle(cx, cy, r * 1.6f, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(220, 0xFFF5F8, alphaScale)
+                canvas.drawCircle(cx, cy, r * 0.96f, hdCelestialPaint)
+            }
+
+            6 -> { // Sunken Atlantis — shimmering underwater caustic sun disc
+                val ripple = 0.92f + 0.08f * sin(clock * 3.0f)
+                drawCelestialShafts(canvas, w, groundY, cx, cy, 0x64F4E8, 34, alphaScale)
+                hdCelestialStrokePaint.color = argbScaled(105, 0xA6FFF5, alphaScale)
+                hdCelestialStrokePaint.strokeWidth = 3.5f
+                canvas.drawCircle(cx, cy, r * 1.85f * ripple, hdCelestialStrokePaint)
+                hdCelestialStrokePaint.color = argbScaled(145, 0x64F4E8, alphaScale)
+                hdCelestialStrokePaint.strokeWidth = 3f
+                canvas.drawCircle(cx, cy, r * 1.32f, hdCelestialStrokePaint)
+                hdCelestialPaint.color = argbScaled(175, 0xD8FFF9, alphaScale)
+                canvas.drawCircle(cx, cy, r * 0.90f, hdCelestialPaint)
+            }
+
+            7 -> { // Golden Pharaoh Sands — blazing desert solar disk + crisp halo ring
+                drawCelestialShafts(canvas, w, groundY, cx, cy, 0xFFD447, 30, alphaScale)
+                hdCelestialPaint.color = argbScaled(46, 0xFFB82E, alphaScale)
+                canvas.drawCircle(cx, cy, r * 2.8f, hdCelestialPaint)
+                hdCelestialStrokePaint.color = argbScaled(145, 0xFFF0B3, alphaScale)
+                hdCelestialStrokePaint.strokeWidth = 3f
+                canvas.drawCircle(cx, cy, r * 1.72f, hdCelestialStrokePaint)
+                hdCelestialPaint.color = argbScaled(225, 0xFFE98A, alphaScale)
+                canvas.drawCircle(cx, cy, r * 1.08f, hdCelestialPaint)
+            }
+
+            8 -> { // Emerald Rainforest — misty jungle lime-gold sunburst
+                drawCelestialShafts(canvas, w, groundY, cx, cy, 0xD9FF8C, 28, alphaScale)
+                hdCelestialPaint.color = argbScaled(42, 0x9DFF70, alphaScale)
+                canvas.drawCircle(cx, cy, r * 2.6f, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(82, 0xE5FFB8, alphaScale)
+                canvas.drawCircle(cx, cy, r * 1.5f, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(195, 0xF5FFE0, alphaScale)
+                canvas.drawCircle(cx, cy, r * 0.90f, hdCelestialPaint)
+            }
+
+            9 -> { // Glacier Peaks — frosted ice moon with frozen halo ring
+                hdCelestialPaint.color = argbScaled(44, 0x9BE8FF, alphaScale)
+                canvas.drawCircle(cx, cy, r * 2.3f, hdCelestialPaint)
+                hdCelestialStrokePaint.color = argbScaled(145, 0xD8F6FF, alphaScale)
+                hdCelestialStrokePaint.strokeWidth = 3.5f
+                canvas.drawCircle(cx, cy, r * 1.62f, hdCelestialStrokePaint)
+                hdCelestialPaint.color = argbScaled(225, 0xEBFBFF, alphaScale)
+                canvas.drawCircle(cx, cy, r * 0.96f, hdCelestialPaint)
+                drawStarGlint(canvas, cx, cy, r * 2.15f, 2.5f, argbScaled(115, 0xFFFFFF, alphaScale))
+            }
+
+            10 -> { // Cyberpunk Neon City — holographic scanline cyan/magenta holo-moon
+                hdCelestialPaint.color = argbScaled(48, 0xFF2E93, alphaScale)
+                canvas.drawCircle(cx, cy, r * 2.3f, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(220, 0x00F5FF, alphaScale)
+                canvas.drawCircle(cx, cy, r * 1.06f, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(180, 0xFF2E93, alphaScale)
+                canvas.drawCircle(cx, cy + r * 0.25f, r * 0.78f, hdCelestialPaint)
+                // Sleek horizontal hologram scanline slices
+                hdCelestialPaint.color = argbScaled(235, 0x090418, alphaScale)
+                for (si in 0 until 4) {
+                    val sy = cy - r * 0.45f + si * (r * 0.34f)
+                    canvas.drawRect(cx - r * 1.15f, sy, cx + r * 1.15f, sy + r * 0.11f, hdCelestialPaint)
+                }
+                hdCelestialStrokePaint.color = argbScaled(175, 0x00F5FF, alphaScale)
+                hdCelestialStrokePaint.strokeWidth = 3f
+                canvas.drawCircle(cx, cy, r * 1.42f, hdCelestialStrokePaint)
+            }
+
+            11 -> { // Bioluminescent Mushroom Cavern — pulsing spore-lantern cluster + orbiting spores
+                val pulse = 0.85f + 0.15f * sin(clock * 2.5f)
+                hdCelestialPaint.color = argbScaled(48, 0x45F5D8, alphaScale)
+                canvas.drawCircle(cx, cy, r * 2.1f * pulse, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(205, 0x45F5D8, alphaScale)
+                canvas.drawCircle(cx - r * 0.22f, cy, r * 0.65f, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(195, 0xFF70D9, alphaScale)
+                canvas.drawCircle(cx + r * 0.38f, cy - r * 0.28f, r * 0.46f, hdCelestialPaint)
+                for (si in 0 until 3) {
+                    val ang = clock * (1.1f + si * 0.35f) + si * 2.094f
+                    val ox = cx + cos(ang) * r * (1.35f + (si % 2) * 0.28f)
+                    val oy = cy + sin(ang) * r * 0.95f
+                    hdCelestialPaint.color = argbScaled(210, if (si % 2 == 0) 0xA6FFF5 else 0xFFB8EC, alphaScale)
+                    canvas.drawCircle(ox, oy, r * 0.16f, hdCelestialPaint)
+                }
+            }
+
+            12 -> { // Steampunk Skyworks — rotating brass clockwork gear-sun
+                hdCelestialPaint.color = argbScaled(42, 0xE0A04B, alphaScale)
+                canvas.drawCircle(cx, cy, r * 2.2f, hdCelestialPaint)
+                canvas.save()
+                canvas.rotate(clock * 14f, cx, cy)
+                hdCelestialPaint.color = argbScaled(220, 0xC6863E, alphaScale)
+                for (ti in 0 until 8) {
+                    canvas.rotate(45f, cx, cy)
+                    canvas.drawRect(cx - r * 0.18f, cy - r * 1.38f, cx + r * 0.18f, cy - r * 0.85f, hdCelestialPaint)
+                }
+                canvas.restore()
+                hdCelestialPaint.color = argbScaled(235, 0xE8B464, alphaScale)
+                canvas.drawCircle(cx, cy, r * 1.0f, hdCelestialPaint)
+                hdCelestialStrokePaint.color = argbScaled(200, 0x6E4521, alphaScale)
+                hdCelestialStrokePaint.strokeWidth = r * 0.16f
+                canvas.drawCircle(cx, cy, r * 0.66f, hdCelestialStrokePaint)
+                hdCelestialPaint.color = argbScaled(235, 0xFFF2C8, alphaScale)
+                canvas.drawCircle(cx, cy, r * 0.34f, hdCelestialPaint)
+            }
+
+            13 -> { // Candy Kingdom — cheerful pastel lollipop swirl sun
+                hdCelestialPaint.color = argbScaled(52, 0xFF9EC7, alphaScale)
+                canvas.drawCircle(cx, cy, r * 2.2f, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(230, 0xFF78B8, alphaScale)
+                canvas.drawCircle(cx, cy, r * 1.08f, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(230, 0xFFF08A, alphaScale)
+                canvas.drawCircle(cx, cy, r * 0.78f, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(230, 0xFF78B8, alphaScale)
+                canvas.drawCircle(cx, cy, r * 0.50f, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(240, 0xFFFFFF, alphaScale)
+                canvas.drawCircle(cx, cy, r * 0.24f, hdCelestialPaint)
+                drawStarGlint(canvas, cx - r * 1.35f, cy - r * 0.68f, r * 0.34f, 3.5f, argbScaled(225, 0xFFFFFF, alphaScale))
+            }
+
+            14 -> { // Haunted Midnight Manor — eerie cratered full moon
+                hdCelestialPaint.color = argbScaled(38, 0x9EFFA6, alphaScale)
+                canvas.drawCircle(cx, cy, r * 2.3f, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(225, 0xDCEFD8, alphaScale)
+                canvas.drawCircle(cx, cy, r * 1.12f, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(95, 0x6B8570, alphaScale)
+                canvas.drawCircle(cx - r * 0.38f, cy - r * 0.22f, r * 0.26f, hdCelestialPaint)
+                canvas.drawCircle(cx + r * 0.32f, cy + r * 0.28f, r * 0.32f, hdCelestialPaint)
+                canvas.drawCircle(cx + r * 0.16f, cy - r * 0.45f, r * 0.16f, hdCelestialPaint)
+            }
+
+            15 -> { // Toxic Wasteland — pulsing radioactive acid-green sun
+                val pulse = 0.88f + 0.12f * sin(clock * 3.1f)
+                hdCelestialPaint.color = argbScaled(46, 0xA8FF2E, alphaScale)
+                canvas.drawCircle(cx, cy, r * 2.4f * pulse, hdCelestialPaint)
+                hdCelestialStrokePaint.color = argbScaled(150, 0xFFD82E, alphaScale)
+                hdCelestialStrokePaint.strokeWidth = 3.5f
+                canvas.drawCircle(cx, cy, r * 1.56f * pulse, hdCelestialStrokePaint)
+                hdCelestialPaint.color = argbScaled(225, 0xD2FF4D, alphaScale)
+                canvas.drawCircle(cx, cy, r * 0.98f, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(200, 0xF7FF9E, alphaScale)
+                canvas.drawCircle(cx, cy, r * 0.48f, hdCelestialPaint)
+            }
+
+            16 -> { // Crystalline Geode Cavern — bobbing faceted prism crystal
+                val bobY = cy + sin(clock * 1.9f) * r * 0.18f
+                hdCelestialPaint.color = argbScaled(46, 0x70E8FF, alphaScale)
+                canvas.drawCircle(cx, bobY, r * 2.0f, hdCelestialPaint)
+                // Outer cyan crystal diamond
+                hdRayPath.reset()
+                hdRayPath.moveTo(cx, bobY - r * 1.45f)
+                hdRayPath.lineTo(cx + r * 0.95f, bobY)
+                hdRayPath.lineTo(cx, bobY + r * 1.45f)
+                hdRayPath.lineTo(cx - r * 0.95f, bobY)
+                hdRayPath.close()
+                hdCelestialPaint.color = argbScaled(220, 0x70E8FF, alphaScale)
+                canvas.drawPath(hdRayPath, hdCelestialPaint)
+                // Inner magenta-white facet
+                hdRayPath.reset()
+                hdRayPath.moveTo(cx, bobY - r * 1.05f)
+                hdRayPath.lineTo(cx + r * 0.46f, bobY)
+                hdRayPath.lineTo(cx, bobY + r * 1.05f)
+                hdRayPath.lineTo(cx - r * 0.46f, bobY)
+                hdRayPath.close()
+                hdCelestialPaint.color = argbScaled(195, 0xFF85DF, alphaScale)
+                canvas.drawPath(hdRayPath, hdCelestialPaint)
+                drawStarGlint(canvas, cx - r * 0.25f, bobY - r * 0.65f, r * 0.36f, 3f, argbScaled(235, 0xFFFFFF, alphaScale))
+            }
+
+            17 -> { // Red Mars Colony — dusty Martian sun + drifting asteroid moon
+                hdCelestialPaint.color = argbScaled(48, 0xE87A4A, alphaScale)
+                canvas.drawCircle(cx, cy, r * 2.1f, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(210, 0xFFD0B2, alphaScale)
+                canvas.drawCircle(cx, cy, r * 0.72f, hdCelestialPaint)
+                // Drifting Phobos-style jagged asteroid nearby
+                val ax = cx - r * 1.95f + sin(clock * 0.6f) * r * 0.38f
+                val ay = cy + r * 0.85f + cos(clock * 0.6f) * r * 0.14f
+                hdRayPath.reset()
+                hdRayPath.moveTo(ax - r * 0.52f, ay - r * 0.10f)
+                hdRayPath.lineTo(ax - r * 0.18f, ay - r * 0.42f)
+                hdRayPath.lineTo(ax + r * 0.38f, ay - r * 0.30f)
+                hdRayPath.lineTo(ax + r * 0.58f, ay + r * 0.12f)
+                hdRayPath.lineTo(ax + r * 0.15f, ay + r * 0.40f)
+                hdRayPath.lineTo(ax - r * 0.42f, ay + r * 0.28f)
+                hdRayPath.close()
+                hdCelestialPaint.color = argbScaled(230, 0x5C2C20, alphaScale)
+                canvas.drawPath(hdRayPath, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(190, 0x3D1B14, alphaScale)
+                canvas.drawCircle(ax - r * 0.10f, ay + r * 0.04f, r * 0.14f, hdCelestialPaint)
+                canvas.drawCircle(ax + r * 0.24f, ay - r * 0.10f, r * 0.10f, hdCelestialPaint)
+            }
+
+            18 -> { // Stormy Thunder Peaks — brooding storm vortex + periodic lightning flash
+                val flashPeriod = clock % 4.6f
+                val flashOn = flashPeriod < 0.14f || (flashPeriod in 0.22f..0.30f)
+                val eyeRgb = if (flashOn) 0xD4F0FF else 0x4A6382
+                hdCelestialPaint.color = argbScaled(if (flashOn) 95 else 48, eyeRgb, alphaScale)
+                canvas.drawCircle(cx, cy, r * 2.4f, hdCelestialPaint)
+                hdCelestialStrokePaint.color = argbScaled(if (flashOn) 210 else 110, if (flashOn) 0xFFFFFF else 0x7DA1C4, alphaScale)
+                hdCelestialStrokePaint.strokeWidth = 3.5f
+                canvas.drawCircle(cx, cy, r * 1.18f, hdCelestialStrokePaint)
+                hdCelestialPaint.color = argbScaled(210, if (flashOn) 0xE6F7FF else 0x263242, alphaScale)
+                canvas.drawCircle(cx, cy, r * 0.85f, hdCelestialPaint)
+                if (flashOn) {
+                    hdRayPath.reset()
+                    hdRayPath.moveTo(cx + r * 0.08f, cy + r * 0.2f)
+                    hdRayPath.lineTo(cx - r * 0.42f, cy + r * 1.45f)
+                    hdRayPath.lineTo(cx + r * 0.05f, cy + r * 1.45f)
+                    hdRayPath.lineTo(cx - r * 0.32f, cy + r * 2.8f)
+                    hdRayPath.lineTo(cx + r * 0.45f, cy + r * 1.18f)
+                    hdRayPath.lineTo(cx + r * 0.02f, cy + r * 1.18f)
+                    hdRayPath.close()
+                    hdCelestialPaint.color = argbScaled(240, 0xE0F7FF, alphaScale)
+                    canvas.drawPath(hdRayPath, hdCelestialPaint)
+                }
+            }
+
+            19 -> { // Synthwave Outrun — iconic striped retro sunset sun
+                val sy = cy + groundY * 0.04f
+                val sr = r * 1.42f
+                hdCelestialPaint.color = argbScaled(52, 0xFF2E93, alphaScale)
+                canvas.drawCircle(cx, sy, sr * 1.85f, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(235, 0xFFE066, alphaScale)
+                canvas.drawCircle(cx, sy, sr, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(215, 0xFF2E93, alphaScale)
+                hdOvalRect.set(cx - sr, sy - sr, cx + sr, sy + sr)
+                canvas.drawArc(hdOvalRect, 0f, 180f, true, hdCelestialPaint)
+                // 4 widening retro horizontal sunset scan-gaps
+                hdCelestialPaint.color = argbScaled(255, 0x12042B, alphaScale)
+                for (gi in 0 until 4) {
+                    val gy = sy + sr * (0.14f + gi * 0.21f)
+                    val gh = sr * (0.045f + gi * 0.028f)
+                    canvas.drawRect(cx - sr - 4f, gy, cx + sr + 4f, gy + gh, hdCelestialPaint)
+                }
+            }
+
+            20 -> { // Floating Sky Citadel — radiant golden-white sun with twin halo rings
+                drawCelestialShafts(canvas, w, groundY, cx, cy, 0xFFFFFF, 34, alphaScale)
+                hdCelestialPaint.color = argbScaled(48, 0xFFFFFF, alphaScale)
+                canvas.drawCircle(cx, cy, r * 2.8f, hdCelestialPaint)
+                hdCelestialStrokePaint.color = argbScaled(155, 0xFFE484, alphaScale)
+                hdCelestialStrokePaint.strokeWidth = 3f
+                canvas.drawCircle(cx, cy, r * 1.9f, hdCelestialStrokePaint)
+                hdCelestialStrokePaint.color = argbScaled(180, 0xFFFFFF, alphaScale)
+                hdCelestialStrokePaint.strokeWidth = 2.5f
+                canvas.drawCircle(cx, cy, r * 1.42f, hdCelestialStrokePaint)
+                hdCelestialPaint.color = argbScaled(235, 0xFFFFFA, alphaScale)
+                canvas.drawCircle(cx, cy, r * 1.0f, hdCelestialPaint)
+            }
+
+            21 -> { // Bamboo Mist Highlands — serene pale jade-cream rising sun
+                hdCelestialPaint.color = argbScaled(36, 0xC8FFC2, alphaScale)
+                canvas.drawCircle(cx, cy, r * 2.5f, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(70, 0xE6FFE8, alphaScale)
+                canvas.drawCircle(cx, cy, r * 1.55f, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(210, 0xF5FFF6, alphaScale)
+                canvas.drawCircle(cx, cy, r * 0.92f, hdCelestialPaint)
+            }
+
+            22 -> { // Solar Corona — roaring active flare star with prominence loops
+                val pulse = 0.90f + 0.10f * sin(clock * 4.2f)
+                drawCelestialShafts(canvas, w, groundY, cx, cy, 0xFF8C1A, 38, alphaScale)
+                hdCelestialPaint.color = argbScaled(60, 0xFF4500, alphaScale)
+                canvas.drawCircle(cx, cy, r * 2.8f * pulse, hdCelestialPaint)
+                hdCelestialStrokePaint.color = argbScaled(195, 0xFF9E2C, alphaScale)
+                hdCelestialStrokePaint.strokeWidth = r * 0.16f
+                hdOvalRect.set(cx - r * 1.75f, cy - r * 0.85f, cx - r * 0.45f, cy + r * 0.45f)
+                canvas.drawArc(hdOvalRect, 110f, 175f, false, hdCelestialStrokePaint)
+                hdOvalRect.set(cx + r * 0.45f, cy - r * 0.55f, cx + r * 1.75f, cy + r * 0.75f)
+                canvas.drawArc(hdOvalRect, 290f, 175f, false, hdCelestialStrokePaint)
+                hdCelestialPaint.color = argbScaled(235, 0xFFF275, alphaScale)
+                canvas.drawCircle(cx, cy, r * 1.12f, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(240, 0xFFFFFF, alphaScale)
+                canvas.drawCircle(cx, cy, r * 0.62f, hdCelestialPaint)
+            }
+
+            23 -> { // Quantum Matrix — counter-rotating wireframe digital matrix core
+                hdCelestialPaint.color = argbScaled(42, 0x38FF85, alphaScale)
+                canvas.drawCircle(cx, cy, r * 2.1f, hdCelestialPaint)
+                hdCelestialStrokePaint.color = argbScaled(195, 0x38FF85, alphaScale)
+                hdCelestialStrokePaint.strokeWidth = 3f
+                canvas.save()
+                canvas.rotate(clock * 22f, cx, cy)
+                canvas.drawRect(cx - r * 1.05f, cy - r * 1.05f, cx + r * 1.05f, cy + r * 1.05f, hdCelestialStrokePaint)
+                canvas.restore()
+                canvas.save()
+                canvas.rotate(-clock * 32f + 45f, cx, cy)
+                hdCelestialStrokePaint.color = argbScaled(220, 0xC8FFD8, alphaScale)
+                canvas.drawRect(cx - r * 0.78f, cy - r * 0.78f, cx + r * 0.78f, cy + r * 0.78f, hdCelestialStrokePaint)
+                canvas.restore()
+                hdCelestialPaint.color = argbScaled(235, 0x38FF85, alphaScale)
+                canvas.drawRect(cx - r * 0.30f, cy - r * 0.30f, cx + r * 0.30f, cy + r * 0.30f, hdCelestialPaint)
+            }
+
+            24 -> { // Event Horizon Singularity — black hole with tilted blazing accretion disk
+                hdCelestialPaint.color = argbScaled(48, 0xFF9F2E, alphaScale)
+                canvas.drawCircle(cx, cy, r * 2.4f, hdCelestialPaint)
+                // Back accretion disk
+                canvas.save()
+                canvas.rotate(-18f, cx, cy)
+                hdCelestialStrokePaint.color = argbScaled(180, 0xFF7B1F, alphaScale)
+                hdCelestialStrokePaint.strokeWidth = r * 0.36f
+                hdOvalRect.set(cx - r * 2.2f, cy - r * 0.44f, cx + r * 2.2f, cy + r * 0.44f)
+                canvas.drawArc(hdOvalRect, 180f, 180f, false, hdCelestialStrokePaint)
+                canvas.restore()
+                // Photon ring + pitch-black event horizon
+                hdCelestialPaint.color = argbScaled(235, 0xFFEBAA, alphaScale)
+                canvas.drawCircle(cx, cy, r * 1.04f, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(255, 0x04030A, alphaScale)
+                canvas.drawCircle(cx, cy, r * 0.88f, hdCelestialPaint)
+                // Front blazing accretion arc
+                canvas.save()
+                canvas.rotate(-18f, cx, cy)
+                hdCelestialStrokePaint.color = argbScaled(220, 0xFFC85C, alphaScale)
+                hdCelestialStrokePaint.strokeWidth = r * 0.28f
+                hdOvalRect.set(cx - r * 2.2f, cy - r * 0.44f, cx + r * 2.2f, cy + r * 0.44f)
+                canvas.drawArc(hdOvalRect, 0f, 180f, false, hdCelestialStrokePaint)
+                canvas.restore()
+            }
+
+            else -> { // 25: Ascended Prismatic Infinity — hue-cycling rainbow cosmic star
+                val huePos = (clock * 0.45f) % PRISM_COLORS.size
+                val i0 = huePos.toInt() % PRISM_COLORS.size
+                val i1 = (i0 + 1) % PRISM_COLORS.size
+                val frac = huePos - floor(huePos)
+                val prismA = lerpArgb(PRISM_COLORS[i0], PRISM_COLORS[i1], frac)
+                val prismB = lerpArgb(PRISM_COLORS[(i0 + 2) % PRISM_COLORS.size], PRISM_COLORS[(i1 + 2) % PRISM_COLORS.size], frac)
+
+                drawCelestialShafts(canvas, w, groundY, cx, cy, prismA, 34, alphaScale)
+                hdCelestialPaint.color = argbScaled(52, prismA, alphaScale)
+                canvas.drawCircle(cx, cy, r * 2.7f, hdCelestialPaint)
+                canvas.save()
+                canvas.rotate(sin(clock * 0.7f) * 18f - 16f, cx, cy)
+                hdCelestialStrokePaint.color = argbScaled(195, prismB, alphaScale)
+                hdCelestialStrokePaint.strokeWidth = r * 0.16f
+                hdOvalRect.set(cx - r * 2.0f, cy - r * 0.52f, cx + r * 2.0f, cy + r * 0.52f)
+                canvas.drawOval(hdOvalRect, hdCelestialStrokePaint)
+                canvas.restore()
+                drawStarGlint(canvas, cx, cy, r * 2.0f, r * 0.22f, argbScaled(200, prismA, alphaScale))
+                hdCelestialPaint.color = argbScaled(240, 0xFFFFFF, alphaScale)
+                canvas.drawCircle(cx, cy, r * 0.76f, hdCelestialPaint)
+            }
+        }
+    }
+
+    private fun drawBiomeSkyClouds(
+        canvas: Canvas,
+        w: Float,
+        groundY: Float,
+        biomeIndex: Int,
+        alphaScale: Float,
+    ) {
+        val cloudRgb = when (biomeIndex) {
+            0 -> 0xFFFFFF    // Sunny Meadow: crisp white clouds
+            1 -> 0xFFD2A6    // Autumn: warm peach clouds
+            2 -> 0x4A181D    // Magma: dark volcanic ash plumes
+            3 -> 0x9B6BFF    // Astral Void: violet nebula wisps
+            4 -> 0x52FFBE    // Aurora: emerald-cyan aurora mist
+            5 -> 0xFFE6EE    // Sakura: blush spring clouds
+            6 -> 0x6EF5E8    // Atlantis: aqua current ribbons
+            7 -> 0xFFE29E    // Pharaoh Sands: golden sand-haze streaks
+            8 -> 0xB8FFCC    // Rainforest: humid emerald mist
+            9 -> 0xE6F8FF    // Glacier: crisp icy cirrus
+            10 -> 0x00F5FF   // Cyberpunk: neon cyan smog
+            11 -> 0x5CFFD6   // Mushroom Cavern: glowing teal mist
+            12 -> 0xE8D2B5   // Steampunk: warm sepia steam puffs
+            13 -> 0xFFD6EA   // Candy Kingdom: pink cotton-candy clouds
+            14 -> 0xA8C4B8   // Haunted Manor: pale midnight fog
+            15 -> 0x9EBD42   // Toxic Wasteland: olive toxic smog
+            16 -> 0x9EC8FF   // Geode Cavern: crystalline mist
+            17 -> 0xE89B76   // Mars Colony: dusty rust haze
+            18 -> 0x3C4B61   // Stormy Thunder: dark slate thunderclouds
+            19 -> 0xFF2E93   // Synthwave: magenta horizon wisps
+            20 -> 0xFFFFFF   // Sky Citadel: bright sunlit clouds
+            21 -> 0xDDFCE0   // Bamboo Mist: soft jade mountain mist
+            22 -> 0xFF7B24   // Solar Corona: fiery plasma wisps
+            23 -> 0x38FF85   // Quantum Matrix: subtle green scan-mist
+            24 -> 0xFFB86B   // Event Horizon: faint golden dust wisps
+            else -> 0xB5E8FF // Prismatic Infinity: celestial prism mist
+        }
+        val baseAlpha = when (biomeIndex) {
+            0, 5, 13, 20 -> 58
+            2, 18 -> 48
+            3, 4, 10, 11, 16, 19, 23, 24, 25 -> 24
+            else -> 36
+        }
+        hdCloudPaint.color = argbScaled(baseAlpha, cloudRgb, alphaScale)
+        val wispy = biomeIndex in setOf(3, 4, 6, 7, 9, 10, 17, 19, 21, 22, 23, 24, 25)
+        for (ci in 0 until 3) {
+            val cW = w * (if (wispy) 0.30f else 0.23f + (ci % 2) * 0.07f)
+            val cH = cW * (if (wispy) 0.11f else 0.23f)
+            val cSpeed = 13f + ci * 4.5f
+            val cx = w + cW - ((ambientClockSeconds * cSpeed + ci * w * 0.48f) % (w + cW * 2f))
+            val cy = groundY * (0.14f + ci * 0.08f)
+            hdOvalRect.set(cx - cW * 0.5f, cy - cH * 0.5f, cx + cW * 0.5f, cy + cH * 0.5f)
+            canvas.drawRoundRect(hdOvalRect, cH * 0.5f, cH * 0.5f, hdCloudPaint)
+            if (!wispy) {
+                hdOvalRect.set(cx - cW * 0.28f, cy - cH * 0.85f, cx + cW * 0.24f, cy + cH * 0.18f)
+                canvas.drawRoundRect(hdOvalRect, cH * 0.5f, cH * 0.5f, hdCloudPaint)
+            }
+        }
+    }
+
     companion object {
+        private val PRISM_COLORS = intArrayOf(
+            0xFF75C3, 0xFFE882, 0x52FFBE, 0x5CE1FF, 0xA882FF, 0xFF9152,
+        )
         private const val SHAKE_DURATION = 0.22f
         private const val GROUND_SQUASH_DURATION = 0.36f
         private const val GROUND_CRACK_DURATION = 1.8f
