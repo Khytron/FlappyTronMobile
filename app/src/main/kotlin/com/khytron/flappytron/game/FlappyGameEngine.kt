@@ -148,6 +148,10 @@ class FlappyGameEngine(
         const val MODIFIER_WARNING_DURATION = 1.1f
         const val MAX_DELTA_TIME = 0.033f
 
+        // Dev-only debug speed bounds
+        const val DEV_MIN_SPEED_MULTIPLIER = 0.5f
+        const val DEV_MAX_SPEED_MULTIPLIER = 3.5f
+
         // Ghost Pipes timing: solid hold -> gradual fade-out -> fully invisible -> fade-in
         const val GHOST_SOLID_DURATION = 0.8f
         const val GHOST_FADE_OUT_DURATION = 1.0f
@@ -301,14 +305,22 @@ class FlappyGameEngine(
     // Speed progression (+0.1x every 10 pipes up to 1.7x cap)
     var speedMultiplier: Float = 1.0f
         private set
+    var devSpeedLocked: Boolean = false
+        private set
+    var devModifierLocked: Boolean = false
+        private set
     val basePipeSpeed: Float
         get() = if (worldWidth >= 10f) 5.0f else 3.8f
     val effectiveSpeedMultiplier: Float
         get() = when (activeModifier) {
-            GameModifier.TURBO_RUSH -> if (hardMode) {
-                min(2.75f, speedMultiplier + 0.35f)
-            } else {
-                min(1.95f, speedMultiplier + 0.25f)
+            GameModifier.TURBO_RUSH -> {
+                val boost = if (hardMode) 0.35f else 0.25f
+                if (devSpeedLocked) {
+                    speedMultiplier + boost
+                } else {
+                    val cap = if (hardMode) 2.75f else 1.95f
+                    min(cap, speedMultiplier + boost)
+                }
             }
             GameModifier.TIGHT_SQUEEZE -> if (hardMode) {
                 speedMultiplier
@@ -321,7 +333,11 @@ class FlappyGameEngine(
                 max(0.75f, speedMultiplier * 0.72f)
             }
             GameModifier.DOUBLE_POINTS -> if (hardMode) {
-                min(2.60f, speedMultiplier + 0.15f)
+                if (devSpeedLocked) {
+                    speedMultiplier + 0.15f
+                } else {
+                    min(2.60f, speedMultiplier + 0.15f)
+                }
             } else {
                 speedMultiplier
             }
@@ -520,6 +536,8 @@ class FlappyGameEngine(
 
     private fun resetDifficulty() {
         speedMultiplier = currentStartSpeedMultiplier
+        devSpeedLocked = false
+        devModifierLocked = false
         activeModifier = GameModifier.NONE
         pendingModifier = GameModifier.NONE
         modifierWarningTimer = 0f
@@ -616,7 +634,7 @@ class FlappyGameEngine(
     }
 
     private fun updateHighScoreIfNeeded() {
-        if (!isUsingDefaultDeck) return
+        if (!isUsingDefaultDeck || usedCheatThisRun) return
         if (hardMode) {
             if (score > hardHighScore) {
                 hardHighScore = score
@@ -826,9 +844,16 @@ class FlappyGameEngine(
 
         // 1. Speed increments every 10 pipes (+0.1x up to 1.7x; Hard Mode +0.2x up to 2.4x)
         val speedStep = if (hardMode) HARD_SPEED_MULTIPLIER_STEP else SPEED_MULTIPLIER_STEP
-        if (totalPipes % speedStepPipes == 0 && speedMultiplier < maxSpeed - 0.001f) {
+        if (!devSpeedLocked && totalPipes % speedStepPipes == 0 && speedMultiplier < maxSpeed - 0.001f) {
             speedMultiplier = min(maxSpeed, round((speedMultiplier + speedStep) * 10f) / 10f)
             speedIncreased = true
+        }
+
+        if (devModifierLocked) {
+            if (speedIncreased) {
+                showStatusBanner("SPEED UP!")
+            }
+            return
         }
 
         // 2. Clear active modifier once its random pipe duration finishes
@@ -1079,6 +1104,65 @@ class FlappyGameEngine(
         currentQuestion = drawNextRunQuestion()
         isCurrentQuestionHintUnlocked = false
         phase = GamePhase.QUIZ
+    }
+
+    fun devSetSpeed(multiplier: Float, lock: Boolean = true) {
+        if (!devUnlockAll) return
+        val rounded = round(multiplier * 10f) / 10f
+        speedMultiplier = rounded.coerceIn(DEV_MIN_SPEED_MULTIPLIER, DEV_MAX_SPEED_MULTIPLIER)
+        devSpeedLocked = lock
+        nextSpawnInterval = rollNextSpawnInterval()
+    }
+
+    fun devSetSpeedLocked(locked: Boolean) {
+        if (!devUnlockAll) return
+        devSpeedLocked = locked
+    }
+
+    fun devSetModifier(modifier: GameModifier, lock: Boolean = true) {
+        if (!devUnlockAll) return
+        pendingModifier = GameModifier.NONE
+        modifierWarningTimer = 0f
+        pendingModifierDuration = 0
+        activeModifier = modifier
+        devModifierLocked = lock
+        if (modifier == GameModifier.NONE) {
+            modifierEndPipes = 0
+        } else {
+            if (modifier == GameModifier.STAIRCASE) {
+                staircaseY = 0f
+                staircaseDir = if (random.nextBoolean()) 1f else -1f
+            }
+            modifierEndPipes = if (lock) {
+                Int.MAX_VALUE
+            } else {
+                pipesCleared + if (hardMode) HARD_MODIFIER_MAX_DURATION_PIPES else MODIFIER_MAX_DURATION_PIPES
+            }
+        }
+        nextSpawnInterval = rollNextSpawnInterval()
+    }
+
+    fun devSetModifierLocked(locked: Boolean) {
+        if (!devUnlockAll) return
+        devModifierLocked = locked
+        if (activeModifier != GameModifier.NONE) {
+            modifierEndPipes = if (locked) {
+                Int.MAX_VALUE
+            } else {
+                pipesCleared + if (hardMode) HARD_MODIFIER_MAX_DURATION_PIPES else MODIFIER_MAX_DURATION_PIPES
+            }
+        }
+    }
+
+    fun devJumpBiome(deltaBiomes: Int) {
+        if (!devUnlockAll) return
+        val targetBiome = (currentBiomeIndex + deltaBiomes).coerceIn(0, MAX_BIOME_INDEX)
+        pipesCleared = targetBiome * PIPES_PER_BIOME
+        visualBiomePosition = targetBiome.toFloat()
+        notifyBiomeIfChanged(targetBiome)
+        if (activeModifier != GameModifier.NONE && !devModifierLocked && modifierEndPipes <= pipesCleared) {
+            modifierEndPipes = pipesCleared + MODIFIER_MAX_DURATION_PIPES
+        }
     }
 
     internal fun setActiveModifierForTest(modifier: GameModifier) {

@@ -224,6 +224,10 @@ fun FlappyTronScreen(
     var showFlashcardsDialog by remember { mutableStateOf(false) }
     var showSkinsDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
+    var showDevDebugDialog by remember { mutableStateOf(false) }
+    var observedDevSpeedLocked by remember { mutableStateOf(engine.devSpeedLocked) }
+    var observedDevModifierLocked by remember { mutableStateOf(engine.devModifierLocked) }
+    var observedBiomeIndex by remember { mutableIntStateOf(engine.currentBiomeIndex) }
     var hatchingEggQueue by remember { mutableStateOf<List<BirdSkinSpec>>(emptyList()) }
     var showHardModeLockedDialog by remember { mutableStateOf(false) }
     var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
@@ -315,6 +319,18 @@ fun FlappyTronScreen(
         if (observedHintUnlocked != engine.isCurrentQuestionHintUnlocked) {
             observedHintUnlocked = engine.isCurrentQuestionHintUnlocked
         }
+        if (observedDevSpeedLocked != engine.devSpeedLocked) {
+            observedDevSpeedLocked = engine.devSpeedLocked
+        }
+        if (observedDevModifierLocked != engine.devModifierLocked) {
+            observedDevModifierLocked = engine.devModifierLocked
+        }
+        if (observedBiomeIndex != engine.currentBiomeIndex) {
+            observedBiomeIndex = engine.currentBiomeIndex
+        }
+        if (engine.phase != GamePhase.PAUSED && engine.phase != GamePhase.PLAYING) {
+            showDevDebugDialog = false
+        }
     }
 
     LaunchedEffect(hardModeEnabled) {
@@ -393,6 +409,7 @@ fun FlappyTronScreen(
         !showFlashcardsDialog &&
         !showSkinsDialog &&
         !showSettingsDialog &&
+        !showDevDebugDialog &&
         activeHatchingEgg == null &&
         !showUploadDialog &&
         !showHardModeLockedDialog
@@ -401,6 +418,7 @@ fun FlappyTronScreen(
         showFlashcardsDialog ||
         showSkinsDialog ||
         showSettingsDialog ||
+        showDevDebugDialog ||
         activeHatchingEgg != null ||
         showHardModeLockedDialog ||
         showUpdateDialog
@@ -410,6 +428,11 @@ fun FlappyTronScreen(
     BackHandler(enabled = anyModalOpen || showHintDialog) {
         when {
             activeHatchingEgg != null -> Unit // Finish hatching the milestone egg first
+            showDevDebugDialog -> {
+                showDevDebugDialog = false
+                engine.resumeGame()
+                syncObservedState()
+            }
             showHintDialog -> showHintDialog = false
             showUploadDialog && !uploadSubmitting -> showUploadDialog = false
             showHardModeLockedDialog -> showHardModeLockedDialog = false
@@ -535,6 +558,14 @@ fun FlappyTronScreen(
             },
             onMusicVolumeClick = onCycleMusicVolume,
             onSfxVolumeClick = onCycleSfxVolume,
+            showDevDebugButton = devUnlockAll,
+            onDevDebugClick = {
+                if (devUnlockAll) {
+                    engine.pauseGame()
+                    syncObservedState()
+                    showDevDebugDialog = true
+                }
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(safeTopInsets)
@@ -544,15 +575,17 @@ fun FlappyTronScreen(
         // Phase overlays
         when (observedPhase) {
             GamePhase.PAUSED -> {
-                PausedOverlay(
-                    score = observedScore,
-                    highScore = observedHighScore,
-                    pixelFont = pixelFont,
-                    onResumeClick = {
-                        engine.resumeGame()
-                        syncObservedState()
-                    },
-                )
+                if (!showDevDebugDialog) {
+                    PausedOverlay(
+                        score = observedScore,
+                        highScore = observedHighScore,
+                        pixelFont = pixelFont,
+                        onResumeClick = {
+                            engine.resumeGame()
+                            syncObservedState()
+                        },
+                    )
+                }
             }
 
             GamePhase.QUIZ -> {
@@ -769,6 +802,48 @@ fun FlappyTronScreen(
                 onSelectGraphicsQuality = onSelectGraphicsQuality,
                 onToggleMirrorMode = onToggleMirrorMode,
                 onClose = { showSettingsDialog = false },
+            )
+        }
+
+        // Dev-only in-game Debug Menu (strictly gated behind debug builds)
+        if (devUnlockAll && showDevDebugDialog) {
+            DevDebugOverlay(
+                speedMultiplier = observedSpeedMultiplier,
+                isSpeedLocked = observedDevSpeedLocked,
+                activeModifier = observedModifier,
+                isModifierLocked = observedDevModifierLocked,
+                currentBiomeIndex = observedBiomeIndex,
+                pixelFont = pixelFont,
+                onSetSpeed = { speed ->
+                    engine.devSetSpeed(speed, lock = true)
+                    syncObservedState()
+                },
+                onToggleSpeedLock = {
+                    engine.devSetSpeedLocked(!engine.devSpeedLocked)
+                    syncObservedState()
+                },
+                onSelectModifier = { mod ->
+                    engine.devSetModifier(mod, lock = true)
+                    syncObservedState()
+                },
+                onToggleModifierLock = {
+                    engine.devSetModifierLocked(!engine.devModifierLocked)
+                    syncObservedState()
+                },
+                onJumpBiome = { delta ->
+                    engine.devJumpBiome(delta)
+                    syncObservedState()
+                },
+                onResetNormal = {
+                    engine.devSetSpeed(engine.currentStartSpeedMultiplier, lock = false)
+                    engine.devSetModifier(GameModifier.NONE, lock = false)
+                    syncObservedState()
+                },
+                onResumeGame = {
+                    showDevDebugDialog = false
+                    engine.resumeGame()
+                    syncObservedState()
+                },
             )
         }
 
@@ -1036,6 +1111,8 @@ private fun TopHudOverlay(
     onResumeClick: () -> Unit,
     onMusicVolumeClick: () -> Unit,
     onSfxVolumeClick: () -> Unit,
+    showDevDebugButton: Boolean = false,
+    onDevDebugClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var scorePopToggle by remember { mutableStateOf(false) }
@@ -1088,6 +1165,13 @@ private fun TopHudOverlay(
                 size = 44.dp,
                 onClick = onSfxVolumeClick,
             )
+
+            if (showDevDebugButton && (phase == GamePhase.PLAYING || phase == GamePhase.PAUSED)) {
+                PixelDebugIconButton(
+                    size = 44.dp,
+                    onClick = onDevDebugClick,
+                )
+            }
         }
 
         // Center: Retro framed score badge (hidden on MENU so title sky stays clean!)
@@ -1112,7 +1196,9 @@ private fun TopHudOverlay(
                 }
             }
 
-            if (phase == GamePhase.PLAYING && (speedMultiplier > 1.05f || hardModeEnabled || mirrorModeEnabled)) {
+            val showSpeedPill = speedMultiplier > 1.05f ||
+                (showDevDebugButton && abs(speedMultiplier - 1.0f) > 0.05f)
+            if (phase == GamePhase.PLAYING && (showSpeedPill || hardModeEnabled || mirrorModeEnabled)) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1147,8 +1233,10 @@ private fun TopHudOverlay(
                             )
                         }
                     }
-                    if (speedMultiplier > 1.05f) {
-                        val speedLabel = if (speedMultiplier >= maxSpeedMultiplier - 0.01f) {
+                    if (showSpeedPill) {
+                        val speedLabel = if (!showDevDebugButton && speedMultiplier >= maxSpeedMultiplier - 0.01f) {
+                            String.format(Locale.US, "SPD %.1fX MAX", maxSpeedMultiplier)
+                        } else if (showDevDebugButton && abs(speedMultiplier - maxSpeedMultiplier) < 0.01f) {
                             String.format(Locale.US, "SPD %.1fX MAX", maxSpeedMultiplier)
                         } else {
                             String.format(Locale.US, "SPD %.1fX", speedMultiplier)
@@ -1904,7 +1992,7 @@ private fun GameOverOverlay(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = "Cheat code used this run — not eligible for Leaderboard.",
+                            text = "Cheat code used this run — PB & Leaderboard disabled.",
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp,

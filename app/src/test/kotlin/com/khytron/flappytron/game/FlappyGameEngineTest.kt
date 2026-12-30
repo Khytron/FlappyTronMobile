@@ -20,7 +20,7 @@ class FlappyGameEngineTest {
                 }
                 engine.update(0.025f)
             } else if (engine.phase == GamePhase.QUIZ) {
-                engine.submitQuizAnswer("yaya")
+                engine.submitQuizAnswer(engine.currentQuestion!!.primaryAnswer)
             } else if (engine.phase == GamePhase.COUNTDOWN) {
                 engine.update(0.05f)
             }
@@ -781,5 +781,124 @@ class FlappyGameEngineTest {
             FlappyGameEngine.HARD_GHOST_FADE_IN_DURATION * 0.5f
         val fadeInAlpha = FlappyGameEngine.computeGhostPipeAlpha(midFadeIn, 0f, hardMode = true)
         assertTrue(fadeInAlpha in 80..180)
+    }
+
+    @Test
+    fun usingYayaCheatDoesNotUpdatePersonalBestInNormalOrHardMode() {
+        // 1. Normal mode: score > initial PB (1), use "yaya", die -> PB stays 1
+        val normalEvents = mutableListOf<GameEvent>()
+        val normalEngine = FlappyGameEngine(initialHighScore = 1, random = Random(303)) { normalEvents += it }
+        normalEngine.startGame(withInitialFlap = false)
+        autopilotToPipes(normalEngine, 2)
+        assertTrue(normalEngine.score >= 2)
+        var ticks = 0
+        while (normalEngine.phase == GamePhase.PLAYING && ticks < 400) {
+            normalEngine.update(0.05f)
+            ticks++
+        }
+        assertEquals(GamePhase.QUIZ, normalEngine.phase)
+        assertTrue(normalEngine.submitQuizAnswer("yaya"))
+        assertTrue(normalEngine.usedCheatThisRun)
+        ticks = 0
+        while (normalEngine.phase != GamePhase.QUIZ && ticks < 600) {
+            normalEngine.update(0.05f)
+            ticks++
+        }
+        assertEquals(GamePhase.QUIZ, normalEngine.phase)
+        assertFalse(normalEngine.submitQuizAnswer("__wrong_answer__"))
+        assertEquals(GamePhase.GAME_OVER, normalEngine.phase)
+        assertEquals(1, normalEngine.normalHighScore)
+        assertEquals(1, normalEngine.highScore)
+        assertFalse(normalEngine.isNewHighScore)
+        assertTrue(normalEvents.none { it is GameEvent.HighScoreUpdated })
+        assertTrue(normalEvents.none { it is GameEvent.EligibleScoreRecorded })
+
+        // 2. Hard mode: score > initial Hard PB (1), use "yaya", die -> Hard PB stays 1
+        val hardEvents = mutableListOf<GameEvent>()
+        val hardEngine = FlappyGameEngine(
+            initialHighScore = 100,
+            initialHardHighScore = 1,
+            random = Random(304),
+        ) { hardEvents += it }
+        assertTrue(hardEngine.setHardMode(true))
+        hardEngine.startGame(withInitialFlap = false)
+        autopilotToPipes(hardEngine, 2)
+        assertTrue(hardEngine.score >= 2)
+        ticks = 0
+        while (hardEngine.phase == GamePhase.PLAYING && ticks < 400) {
+            hardEngine.update(0.05f)
+            ticks++
+        }
+        assertEquals(GamePhase.QUIZ, hardEngine.phase)
+        assertTrue(hardEngine.submitQuizAnswer("yaya"))
+        assertTrue(hardEngine.usedCheatThisRun)
+        ticks = 0
+        while (hardEngine.phase != GamePhase.QUIZ && ticks < 600) {
+            hardEngine.update(0.05f)
+            ticks++
+        }
+        assertEquals(GamePhase.QUIZ, hardEngine.phase)
+        assertFalse(hardEngine.submitQuizAnswer("__wrong_answer__"))
+        assertEquals(GamePhase.GAME_OVER, hardEngine.phase)
+        assertEquals(1, hardEngine.hardHighScore)
+        assertEquals(1, hardEngine.highScore)
+        assertFalse(hardEngine.isNewHighScore)
+        assertTrue(hardEvents.none { it is GameEvent.HighScoreUpdated })
+        assertTrue(hardEvents.none { it is GameEvent.EligibleScoreRecorded })
+    }
+
+    @Test
+    fun devDebugControlsWorkOnlyInDevBuildAndLockSpeedAndModifiersAcrossMilestones() {
+        // Release build (devUnlockAll = false): all dev controls are strict no-ops
+        val releaseEngine = FlappyGameEngine(devUnlockAll = false, random = Random(401))
+        releaseEngine.startGame(withInitialFlap = false)
+        releaseEngine.devSetSpeed(2.5f, lock = true)
+        releaseEngine.devSetModifier(GameModifier.GHOST_PIPES, lock = true)
+        releaseEngine.devJumpBiome(3)
+        assertEquals(1.0f, releaseEngine.speedMultiplier, 0.001f)
+        assertFalse(releaseEngine.devSpeedLocked)
+        assertEquals(GameModifier.NONE, releaseEngine.activeModifier)
+        assertFalse(releaseEngine.devModifierLocked)
+        assertEquals(0, releaseEngine.currentBiomeIndex)
+
+        // Dev build (devUnlockAll = true): speed, mode lock, OFF lock, and biome jump work cleanly
+        val devEvents = mutableListOf<GameEvent>()
+        val devEngine = FlappyGameEngine(devUnlockAll = true, random = Random(402)) { devEvents += it }
+        devEngine.startGame(withInitialFlap = false)
+
+        // Lock speed at 2.2x and lock modifier to NONE past pipe 15
+        devEngine.devSetSpeed(2.2f, lock = true)
+        devEngine.devSetModifier(GameModifier.NONE, lock = true)
+        assertEquals(2.2f, devEngine.speedMultiplier, 0.001f)
+        assertTrue(devEngine.devSpeedLocked)
+        assertTrue(devEngine.devModifierLocked)
+        assertEquals(GameModifier.NONE, devEngine.activeModifier)
+
+        autopilotToPipes(devEngine, 16)
+        assertEquals(2.2f, devEngine.speedMultiplier, 0.001f)
+        assertEquals(GameModifier.NONE, devEngine.activeModifier)
+        assertFalse(devEngine.isWarningActive)
+
+        // Lock GHOST_PIPES immediately and verify it stays active past pipe 30
+        devEngine.devSetModifier(GameModifier.GHOST_PIPES, lock = true)
+        assertEquals(GameModifier.GHOST_PIPES, devEngine.activeModifier)
+        assertTrue(devEngine.devModifierLocked)
+        autopilotToPipes(devEngine, 32)
+        assertEquals(GameModifier.GHOST_PIPES, devEngine.activeModifier)
+        assertFalse(devEngine.isWarningActive)
+
+        // Biome jump updates index & emits BiomeChanged
+        val beforeBiome = devEngine.currentBiomeIndex
+        devEvents.clear()
+        devEngine.devJumpBiome(2)
+        assertEquals((beforeBiome + 2).coerceAtMost(FlappyGameEngine.MAX_BIOME_INDEX), devEngine.currentBiomeIndex)
+        assertTrue(devEvents.contains(GameEvent.BiomeChanged(devEngine.currentBiomeIndex)))
+
+        // Starting a fresh run resets dev locks cleanly
+        devEngine.startGame(withInitialFlap = false)
+        assertFalse(devEngine.devSpeedLocked)
+        assertFalse(devEngine.devModifierLocked)
+        assertEquals(1.0f, devEngine.speedMultiplier, 0.001f)
+        assertEquals(GameModifier.NONE, devEngine.activeModifier)
     }
 }
