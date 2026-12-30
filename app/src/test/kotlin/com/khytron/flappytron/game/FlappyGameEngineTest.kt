@@ -628,16 +628,17 @@ class FlappyGameEngineTest {
     }
 
     @Test
-    fun hardModeGhostPipesStayInvisibleLongerThanNormal() {
-        // Normal mode: invisible window is 1.80s .. 2.10s (0.30s)
+    fun hardModeGhostPipesCycleFasterForTwoPointFourXSpeed() {
+        // Normal mode: invisible window is 1.80s .. 2.10s (0.30s) inside a 2.80s cycle
         assertEquals(0, FlappyGameEngine.computeGhostPipeAlpha(1.85f, 0f, hardMode = false))
         assertTrue(FlappyGameEngine.computeGhostPipeAlpha(2.15f, 0f, hardMode = false) > 0)
 
-        // Hard mode: invisible window is 1.40s .. 1.95s (0.55s)
-        assertEquals(0, FlappyGameEngine.computeGhostPipeAlpha(1.42f, 0f, hardMode = true))
-        assertEquals(0, FlappyGameEngine.computeGhostPipeAlpha(1.68f, 0f, hardMode = true))
-        assertEquals(0, FlappyGameEngine.computeGhostPipeAlpha(1.93f, 0f, hardMode = true))
-        assertTrue(FlappyGameEngine.computeGhostPipeAlpha(2.00f, 0f, hardMode = true) > 0)
+        // Hard mode: faster 1.20s cycle with brief 0.70s .. 0.92s (0.22s) invisible window
+        // so pipes still blink fully invisible yet reappear in time at 2.4x speed
+        assertEquals(0, FlappyGameEngine.computeGhostPipeAlpha(0.75f, 0f, hardMode = true))
+        assertEquals(0, FlappyGameEngine.computeGhostPipeAlpha(0.88f, 0f, hardMode = true))
+        assertTrue(FlappyGameEngine.computeGhostPipeAlpha(0.96f, 0f, hardMode = true) > 0)
+        assertEquals(255, FlappyGameEngine.computeGhostPipeAlpha(1.22f, 0f, hardMode = true))
     }
 
     @Test
@@ -759,5 +760,26 @@ class FlappyGameEngineTest {
         assertFalse(customEngine.submitQuizAnswer("__definitely_wrong_answer__"))
         assertEquals(GamePhase.GAME_OVER, customEngine.phase)
         assertTrue(customEvents.none { it is GameEvent.EligibleScoreRecorded })
+    }
+
+    @Test
+    fun hardModeGhostPipesCycleFasterWhileHittingFullInvisibleAndSolid() {
+        assertTrue(FlappyGameEngine.HARD_GHOST_CYCLE_DURATION < FlappyGameEngine.GHOST_CYCLE_DURATION)
+        assertTrue(FlappyGameEngine.HARD_GHOST_INVISIBLE_DURATION <= 0.25f)
+
+        // Solid at t=0
+        assertEquals(255, FlappyGameEngine.computeGhostPipeAlpha(0.10f, 0f, hardMode = true))
+        // 100% invisible inside the invisible window
+        val midInvisible = FlappyGameEngine.HARD_GHOST_SOLID_DURATION +
+            FlappyGameEngine.HARD_GHOST_FADE_OUT_DURATION +
+            FlappyGameEngine.HARD_GHOST_INVISIBLE_DURATION * 0.5f
+        assertEquals(0, FlappyGameEngine.computeGhostPipeAlpha(midInvisible, 0f, hardMode = true))
+        // Smoothly reappearing mid fade-in
+        val midFadeIn = FlappyGameEngine.HARD_GHOST_SOLID_DURATION +
+            FlappyGameEngine.HARD_GHOST_FADE_OUT_DURATION +
+            FlappyGameEngine.HARD_GHOST_INVISIBLE_DURATION +
+            FlappyGameEngine.HARD_GHOST_FADE_IN_DURATION * 0.5f
+        val fadeInAlpha = FlappyGameEngine.computeGhostPipeAlpha(midFadeIn, 0f, hardMode = true)
+        assertTrue(fadeInAlpha in 80..180)
     }
 }

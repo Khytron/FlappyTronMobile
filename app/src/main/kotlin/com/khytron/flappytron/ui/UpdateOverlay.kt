@@ -88,7 +88,7 @@ internal fun UpdateAvailableOverlay(
                     text = "UPDATE AVAILABLE!",
                     fontFamily = pixelFont,
                     fontSize = 20.sp,
-                    color = FlappyDarkText,
+                    color = OnBrightBadgeText,
                 )
             }
 
@@ -104,7 +104,7 @@ internal fun UpdateAvailableOverlay(
                 text = versionBadge,
                 fontFamily = pixelFont,
                 fontSize = 16.sp,
-                color = ArcadeGreen,
+                color = AccentGreenText,
                 textAlign = TextAlign.Center,
             )
 

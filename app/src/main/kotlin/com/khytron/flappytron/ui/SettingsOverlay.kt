@@ -114,7 +114,7 @@ internal fun SettingsOverlay(
                     text = "UI THEME",
                     fontFamily = pixelFont,
                     fontSize = 16.sp,
-                    color = ArcadeAmber,
+                    color = AccentAmberText,
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),

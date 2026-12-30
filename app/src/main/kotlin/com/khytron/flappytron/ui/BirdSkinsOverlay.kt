@@ -253,7 +253,7 @@ private fun WardrobeTabButton(
                         text = "$pendingEggs",
                         fontFamily = pixelFont,
                         fontSize = 11.sp,
-                        color = FlappyDarkText,
+                        color = OnBrightBadgeText,
                     )
                 }
             }
@@ -386,7 +386,7 @@ private fun SkinWardrobeCard(
             isUnlocked -> ArcadeAmber
             else -> MutedBadgeBg
         }
-        val pillFg = if (isUnlocked && !isHatched) FlappyDarkText else Color.White
+        val pillFg = if (isUnlocked && !isHatched) OnBrightBadgeText else Color.White
 
         Box(
             modifier = Modifier

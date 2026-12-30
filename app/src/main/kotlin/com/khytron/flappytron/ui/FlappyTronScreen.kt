@@ -1205,7 +1205,7 @@ private fun TopHudOverlay(
                         text = if (hardModeEnabled) "HARD BEST" else "BEST",
                         fontFamily = pixelFont,
                         fontSize = 13.sp,
-                        color = if (hardModeEnabled) ArcadeCoral else ArcadeAmber,
+                        color = if (hardModeEnabled) ArcadeCoral else AccentAmberText,
                         textAlign = TextAlign.Center,
                     )
                     Text(
@@ -1441,7 +1441,7 @@ private fun QuizOverlay(
                     text = "ANSWER CORRECTLY TO REVIVE!",
                     fontFamily = pixelFont,
                     fontSize = 14.sp,
-                    color = ArcadeGreen,
+                    color = AccentGreenText,
                     textAlign = TextAlign.Center,
                 )
 
@@ -1756,7 +1756,7 @@ private fun GameOverOverlay(
                                 text = "BEST",
                                 fontFamily = pixelFont,
                                 fontSize = 16.sp,
-                                color = ArcadeAmber,
+                                color = AccentAmberText,
                             )
                             if (isNewHighScore) {
                                 Box(
@@ -1796,7 +1796,7 @@ private fun GameOverOverlay(
                             text = "CORRECT ANSWER",
                             fontFamily = pixelFont,
                             fontSize = 13.sp,
-                            color = ArcadeAmber,
+                            color = AccentAmberText,
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
@@ -2325,7 +2325,7 @@ private fun LeaderboardRow(
                 text = "#$rank",
                 fontFamily = pixelFont,
                 fontSize = 14.sp,
-                color = FlappyDarkText,
+                color = if (rank in 1..3) OnBrightBadgeText else FlappyDarkText,
             )
         }
 
@@ -2348,7 +2348,7 @@ private fun LeaderboardRow(
             text = entry.score.toString(),
             fontFamily = pixelFont,
             fontSize = 22.sp,
-            color = ArcadeGreen,
+            color = AccentGreenText,
         )
     }
 }
@@ -2630,7 +2630,7 @@ private fun PixelSkinsIconButton(
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
                     fontSize = 10.sp,
-                    color = FlappyDarkText,
+                    color = OnBrightBadgeText,
                 )
             }
         }

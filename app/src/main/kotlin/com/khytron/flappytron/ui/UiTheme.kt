@@ -26,6 +26,8 @@ enum class AppUiTheme(val id: String, val label: String) {
 data class UiThemePalette(
     val primaryText: Color,
     val placeholderText: Color,
+    val greenText: Color,
+    val amberText: Color,
     val panelSurface: Color,
     val panelInset: Color,
     val panelBevelBottom: Color,
@@ -44,6 +46,8 @@ data class UiThemePalette(
 val ClassicUiPalette = UiThemePalette(
     primaryText = Color(0xFF2F241C),
     placeholderText = Color(0x887A7A7A),
+    greenText = Color(0xFF1F9D38),
+    amberText = Color(0xFFE59226),
     panelSurface = Color(0xFFF5E8C3),
     panelInset = Color(0xFFE7D4A3),
     panelBevelBottom = Color(0xFFCBB47E),
@@ -60,26 +64,30 @@ val ClassicUiPalette = UiThemePalette(
 )
 
 val DarkUiPalette = UiThemePalette(
-    primaryText = Color(0xFFF2F6FF),
-    placeholderText = Color(0x8899AACB),
-    panelSurface = Color(0xFF1D2438),
-    panelInset = Color(0xFF131829),
-    panelBevelBottom = Color(0xFF2D3959),
-    panelBorder = Color(0xFF0A0E1A),
-    panelDropShadow = Color(0x8805070E),
-    buttonTop = Color(0xFF2C3654),
-    buttonBottom = Color(0xFF212942),
-    buttonBevel = Color(0xFF141A2E),
-    selfHighlightRow = Color(0xFF2B3552),
-    lockedCardBg = Color(0xFF171D2E),
-    mutedBadgeBg = Color(0xFF3E4B6B),
-    modalScrim = Color(0xB8080C18),
+    primaryText = Color(0xFFFFFFFF),
+    placeholderText = Color(0xFFB4C3DE),
+    greenText = Color(0xFF4ADE80),
+    amberText = Color(0xFFFFCA4F),
+    panelSurface = Color(0xFF1A2030),
+    panelInset = Color(0xFF101522),
+    panelBevelBottom = Color(0xFF33415C),
+    panelBorder = Color(0xFF6B80AD),
+    panelDropShadow = Color(0x9905070E),
+    buttonTop = Color(0xFF2E3A54),
+    buttonBottom = Color(0xFF222B40),
+    buttonBevel = Color(0xFF141B2B),
+    selfHighlightRow = Color(0xFF2A3856),
+    lockedCardBg = Color(0xFF141A28),
+    mutedBadgeBg = Color(0xFF475569),
+    modalScrim = Color(0xBA080C18),
     useDarkInputBox = true,
 )
 
 val CyberUiPalette = UiThemePalette(
     primaryText = Color(0xFFF8F2FF),
-    placeholderText = Color(0x88B99CE0),
+    placeholderText = Color(0xFFB99CE0),
+    greenText = Color(0xFF4ADE80),
+    amberText = Color(0xFFFFD166),
     panelSurface = Color(0xFF1F1438),
     panelInset = Color(0xFF130B26),
     panelBevelBottom = Color(0xFF422873),
@@ -97,11 +105,20 @@ val CyberUiPalette = UiThemePalette(
 
 val LocalUiThemePalette = compositionLocalOf { ClassicUiPalette }
 
+// Dark ink for text drawn on bright fixed badges (gold/silver/bronze) regardless of theme
+internal val OnBrightBadgeText = Color(0xFF1F160E)
+
 internal val FlappyDarkText: Color
     @Composable @ReadOnlyComposable get() = LocalUiThemePalette.current.primaryText
 
 internal val FlappyPlaceholderText: Color
     @Composable @ReadOnlyComposable get() = LocalUiThemePalette.current.placeholderText
+
+internal val AccentGreenText: Color
+    @Composable @ReadOnlyComposable get() = LocalUiThemePalette.current.greenText
+
+internal val AccentAmberText: Color
+    @Composable @ReadOnlyComposable get() = LocalUiThemePalette.current.amberText
 
 internal val PanelParchment: Color
     @Composable @ReadOnlyComposable get() = LocalUiThemePalette.current.panelSurface
