@@ -62,6 +62,9 @@ internal fun PixelFlashcardsIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val borderCol = PanelBorder
+    val parchmentCol = PanelParchment
+    val darkTextCol = FlappyDarkText
     RetroSquareIconButton(
         size = size,
         contentDescription = "Flashcards",
@@ -71,18 +74,18 @@ internal fun PixelFlashcardsIconButton(
         val u = this.size.minDimension / 10f
         // Back amber card
         drawRect(ArcadeAmber, topLeft = Offset(2.0f * u, 0.8f * u), size = Size(6.8f * u, 6.2f * u))
-        drawRect(PanelBorder, topLeft = Offset(2.0f * u, 0.8f * u), size = Size(6.8f * u, 0.9f * u))
+        drawRect(borderCol, topLeft = Offset(2.0f * u, 0.8f * u), size = Size(6.8f * u, 0.9f * u))
         // Front parchment card with purple top header band and crisp text bars
-        drawRect(PanelParchment, topLeft = Offset(0.8f * u, 2.4f * u), size = Size(7.4f * u, 6.6f * u))
+        drawRect(parchmentCol, topLeft = Offset(0.8f * u, 2.4f * u), size = Size(7.4f * u, 6.6f * u))
         drawRect(ArcadePurple, topLeft = Offset(0.8f * u, 2.4f * u), size = Size(7.4f * u, 1.8f * u))
         // Border around front card
-        drawRect(PanelBorder, topLeft = Offset(0.8f * u, 2.4f * u), size = Size(7.4f * u, 0.7f * u))
-        drawRect(PanelBorder, topLeft = Offset(0.8f * u, 8.3f * u), size = Size(7.4f * u, 0.7f * u))
-        drawRect(PanelBorder, topLeft = Offset(0.8f * u, 2.4f * u), size = Size(0.7f * u, 6.6f * u))
-        drawRect(PanelBorder, topLeft = Offset(7.5f * u, 2.4f * u), size = Size(0.7f * u, 6.6f * u))
+        drawRect(borderCol, topLeft = Offset(0.8f * u, 2.4f * u), size = Size(7.4f * u, 0.7f * u))
+        drawRect(borderCol, topLeft = Offset(0.8f * u, 8.3f * u), size = Size(7.4f * u, 0.7f * u))
+        drawRect(borderCol, topLeft = Offset(0.8f * u, 2.4f * u), size = Size(0.7f * u, 6.6f * u))
+        drawRect(borderCol, topLeft = Offset(7.5f * u, 2.4f * u), size = Size(0.7f * u, 6.6f * u))
         // Card text lines
-        drawRect(FlappyDarkText, topLeft = Offset(2.2f * u, 5.2f * u), size = Size(4.6f * u, 0.85f * u))
-        drawRect(FlappyDarkText, topLeft = Offset(2.2f * u, 6.7f * u), size = Size(3.2f * u, 0.85f * u))
+        drawRect(darkTextCol, topLeft = Offset(2.2f * u, 5.2f * u), size = Size(4.6f * u, 0.85f * u))
+        drawRect(darkTextCol, topLeft = Offset(2.2f * u, 6.7f * u), size = Size(3.2f * u, 0.85f * u))
     }
 }
 

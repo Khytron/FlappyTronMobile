@@ -164,6 +164,18 @@ class GamePreferences(context: Context) {
             prefs.edit { putString(KEY_HATCHED_SKIN_IDS, normalized.joinToString(",")) }
         }
 
+    var uiThemeId: String
+        get() = prefs.getString(KEY_UI_THEME, DEFAULT_UI_THEME) ?: DEFAULT_UI_THEME
+        set(value) {
+            prefs.edit { putString(KEY_UI_THEME, value) }
+        }
+
+    var mirrorModeEnabled: Boolean
+        get() = prefs.getBoolean(KEY_MIRROR_MODE, false)
+        set(value) {
+            prefs.edit { putBoolean(KEY_MIRROR_MODE, value) }
+        }
+
     companion object {
         private const val PREFS_NAME = "flappytron_prefs"
         private const val KEY_HIGH_SCORE = "high_score"
@@ -183,6 +195,9 @@ class GamePreferences(context: Context) {
         private const val KEY_HARD_MODE = "hard_mode_enabled"
         private const val KEY_SELECTED_BIRD_SKIN = "selected_bird_skin_id"
         private const val KEY_HATCHED_SKIN_IDS = "hatched_skin_ids"
+        private const val KEY_UI_THEME = "ui_theme"
+        private const val KEY_MIRROR_MODE = "mirror_mode_enabled"
+        const val DEFAULT_UI_THEME = "classic"
         private const val LEGACY_EMULATOR_ANDROID_ID = "9774d56d682e549c"
         private const val HEX_CHARS = "0123456789abcdef"
         const val DEFAULT_FLASHCARD_DECK_ID = "default_science"

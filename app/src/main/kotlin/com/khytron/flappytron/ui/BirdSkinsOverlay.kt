@@ -273,7 +273,7 @@ private fun SkinWardrobeCard(
     val cardBg = when {
         isEquipped -> SelfHighlightRow
         isUnlocked -> PanelParchment
-        else -> Color(0xFFD0C5AA)
+        else -> LockedCardBg
     }
 
     val inf = rememberInfiniteTransition(label = "eggBounce")
@@ -375,7 +375,7 @@ private fun SkinWardrobeCard(
             isEquipped -> ArcadeGreen
             isUnlocked && !isHatched -> ArcadeGold
             isUnlocked -> ArcadeAmber
-            else -> Color(0xFF7A7368)
+            else -> MutedBadgeBg
         }
         val pillFg = if (isUnlocked && !isHatched) FlappyDarkText else Color.White
 

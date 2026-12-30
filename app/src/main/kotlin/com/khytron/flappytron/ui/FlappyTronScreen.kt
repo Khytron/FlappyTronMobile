@@ -54,6 +54,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -136,19 +137,9 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
-// Cohesive retro arcade palette built around the original FlappyTron sprites
+// Cohesive static arcade accent colors (surface/text colors live in UiTheme.kt)
 private val FlappySkyColor = Color(0xFF4EC0CA)
 private val FlappySandColor = Color(0xFFDED895)
-internal val FlappyDarkText = Color(0xFF2F241C)
-internal val FlappyPlaceholderText = Color(0x887A7A7A)
-internal val PanelParchment = Color(0xFFF5E8C3)
-internal val PanelInset = Color(0xFFE7D4A3)
-internal val PanelBevelBottom = Color(0xFFCBB47E)
-internal val PanelBorder = Color(0xFF3D2A1A)
-private val PanelDropShadow = Color(0x551F140A)
-private val ButtonWhiteTop = Color(0xFFFFFFFF)
-private val ButtonWhiteBottom = Color(0xFFF0EFEA)
-private val ButtonBevelTan = Color(0xFFD6BE8F)
 internal val ArcadeGold = Color(0xFFFFD447)
 private val ArcadeSilver = Color(0xFFB8C2CC)
 private val ArcadeBronze = Color(0xFFCD8545)
@@ -156,7 +147,6 @@ internal val ArcadeAmber = Color(0xFFE59226)
 internal val ArcadeCoral = Color(0xFFE0533C)
 internal val ArcadeGreen = Color(0xFF1F9D38)
 internal val ArcadePurple = Color(0xFF7B4AC7)
-internal val SelfHighlightRow = Color(0xFFFFF4C2)
 
 internal class UiSpriteAtlas(
     val answerBox: ImageBitmap,
@@ -190,6 +180,10 @@ fun FlappyTronScreen(
     appUpdateManager: AppUpdateManager? = null,
     selectedBirdSkinId: String = BirdSkinCatalog.DEFAULT_SKIN_ID,
     hatchedSkinIds: Set<String> = setOf(BirdSkinCatalog.DEFAULT_SKIN_ID),
+    uiTheme: AppUiTheme = AppUiTheme.CLASSIC,
+    mirrorModeEnabled: Boolean = false,
+    onSelectUiTheme: (AppUiTheme) -> Unit = {},
+    onToggleMirrorMode: () -> Unit = {},
     onSelectBirdSkin: (String) -> Unit = {},
     onMarkSkinHatched: (String) -> Unit = {},
     onEggCrackSound: (Float) -> Unit = {},
@@ -226,6 +220,7 @@ fun FlappyTronScreen(
     var showLeaderboardDialog by remember { mutableStateOf(false) }
     var showFlashcardsDialog by remember { mutableStateOf(false) }
     var showSkinsDialog by remember { mutableStateOf(false) }
+    var showSettingsDialog by remember { mutableStateOf(false) }
     var hatchingEggQueue by remember { mutableStateOf<List<BirdSkinSpec>>(emptyList()) }
     var showHardModeLockedDialog by remember { mutableStateOf(false) }
     var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
@@ -389,6 +384,7 @@ fun FlappyTronScreen(
         !showLeaderboardDialog &&
         !showFlashcardsDialog &&
         !showSkinsDialog &&
+        !showSettingsDialog &&
         activeHatchingEgg == null &&
         !showUploadDialog &&
         !showHardModeLockedDialog
@@ -396,6 +392,7 @@ fun FlappyTronScreen(
         showUploadDialog ||
         showFlashcardsDialog ||
         showSkinsDialog ||
+        showSettingsDialog ||
         activeHatchingEgg != null ||
         showHardModeLockedDialog ||
         showUpdateDialog
@@ -409,32 +406,35 @@ fun FlappyTronScreen(
             showUploadDialog && !uploadSubmitting -> showUploadDialog = false
             showHardModeLockedDialog -> showHardModeLockedDialog = false
             showSkinsDialog -> showSkinsDialog = false
+            showSettingsDialog -> showSettingsDialog = false
             showFlashcardsDialog -> showFlashcardsDialog = false
             showLeaderboardDialog -> showLeaderboardDialog = false
             showUpdateDialog && updateDialogPhase !is UpdateDialogPhase.Downloading -> updateDismissed = true
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(FlappySkyColor),
-    ) {
-        // Native hardware-accelerated Choreographer game view (ZERO Compose per-frame work!)
-        AndroidView(
-            factory = { ctx ->
-                FlappyGameView(
-                    context = ctx,
-                    engine = engine,
-                    onHudStateDirty = { syncObservedState() },
-                )
-            },
-            update = { view ->
-                view.inputBlockedByModal = anyModalOpen
-                view.setBirdSkin(selectedBirdSkinId)
-            },
-            modifier = Modifier.fillMaxSize(),
-        )
+    CompositionLocalProvider(LocalUiThemePalette provides uiTheme.palette) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(FlappySkyColor),
+        ) {
+            // Native hardware-accelerated Choreographer game view (ZERO Compose per-frame work!)
+            AndroidView(
+                factory = { ctx ->
+                    FlappyGameView(
+                        context = ctx,
+                        engine = engine,
+                        onHudStateDirty = { syncObservedState() },
+                    )
+                },
+                update = { view ->
+                    view.inputBlockedByModal = anyModalOpen
+                    view.setBirdSkin(selectedBirdSkinId)
+                    view.setMirrorMode(mirrorModeEnabled)
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
 
         // Start Menu visual overlay (below TopHudOverlay so top-left buttons always win taps)
         if (observedPhase == GamePhase.MENU) {
@@ -469,11 +469,15 @@ fun FlappyTronScreen(
             maxSpeedMultiplier = engine.currentMaxSpeedMultiplier,
             hardModeEnabled = hardModeEnabled && isHardModeUnlocked,
             isHardModeUnlocked = isHardModeUnlocked,
+            mirrorModeEnabled = mirrorModeEnabled,
             activeModifier = observedModifier,
             musicVolumeStateIndex = musicVolumeStateIndex,
             sfxVolumeStateIndex = sfxVolumeStateIndex,
             pixelFont = pixelFont,
             onExitClick = onExitApp,
+            onSettingsClick = {
+                showSettingsDialog = true
+            },
             onToggleHardMode = {
                 if (isHardModeUnlocked) {
                     onToggleHardMode()
@@ -728,6 +732,18 @@ fun FlappyTronScreen(
             )
         }
 
+        // Settings modal (UI Theme & Mirror Mode)
+        if (showSettingsDialog) {
+            SettingsOverlay(
+                uiTheme = uiTheme,
+                mirrorModeEnabled = mirrorModeEnabled,
+                pixelFont = pixelFont,
+                onSelectTheme = onSelectUiTheme,
+                onToggleMirrorMode = onToggleMirrorMode,
+                onClose = { showSettingsDialog = false },
+            )
+        }
+
         // Bird Skins Wardrobe modal
         if (showSkinsDialog) {
             BirdSkinsOverlay(
@@ -842,6 +858,7 @@ fun FlappyTronScreen(
                 },
             )
         }
+        }
     }
 }
 
@@ -873,6 +890,7 @@ private fun CenterWarningAlert(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            val warnBorder = PanelBorder
             Canvas(modifier = Modifier.size(64.dp)) {
                 val w = size.width
                 val h = size.height
@@ -885,16 +903,16 @@ private fun CenterWarningAlert(
                 drawPath(path = triangle, color = ArcadeGold)
                 drawPath(
                     path = triangle,
-                    color = PanelBorder,
+                    color = warnBorder,
                     style = Stroke(width = w * 0.08f, join = StrokeJoin.Miter),
                 )
                 drawRect(
-                    color = PanelBorder,
+                    color = warnBorder,
                     topLeft = Offset(w * 0.44f, h * 0.34f),
                     size = Size(w * 0.12f, h * 0.28f),
                 )
                 drawRect(
-                    color = PanelBorder,
+                    color = warnBorder,
                     topLeft = Offset(w * 0.44f, h * 0.68f),
                     size = Size(w * 0.12f, h * 0.11f),
                 )
@@ -973,11 +991,13 @@ private fun TopHudOverlay(
     maxSpeedMultiplier: Float,
     hardModeEnabled: Boolean,
     isHardModeUnlocked: Boolean,
+    mirrorModeEnabled: Boolean = false,
     activeModifier: GameModifier,
     musicVolumeStateIndex: Int,
     sfxVolumeStateIndex: Int,
     pixelFont: FontFamily,
     onExitClick: () -> Unit,
+    onSettingsClick: () -> Unit = {},
     onToggleHardMode: () -> Unit,
     onLeaderboardClick: () -> Unit,
     onFlashcardsClick: () -> Unit,
@@ -1084,7 +1104,7 @@ private fun TopHudOverlay(
                 )
             }
 
-            if (phase == GamePhase.PLAYING && (speedMultiplier > 1.05f || hardModeEnabled)) {
+            if (phase == GamePhase.PLAYING && (speedMultiplier > 1.05f || hardModeEnabled || mirrorModeEnabled)) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1098,6 +1118,21 @@ private fun TopHudOverlay(
                         ) {
                             Text(
                                 text = "HARD",
+                                fontFamily = pixelFont,
+                                fontSize = 13.sp,
+                                color = Color.White,
+                            )
+                        }
+                    }
+                    if (mirrorModeEnabled) {
+                        Box(
+                            modifier = Modifier
+                                .background(Color(0xFF0EA5B7), RoundedCornerShape(4.dp))
+                                .border(2.dp, PanelBorder, RoundedCornerShape(4.dp))
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = "MIRROR",
                                 fontFamily = pixelFont,
                                 fontSize = 13.sp,
                                 color = Color.White,
@@ -1201,6 +1236,11 @@ private fun TopHudOverlay(
                         color = textColor,
                     )
                 }
+
+                PixelSettingsIconButton(
+                    size = 44.dp,
+                    onClick = onSettingsClick,
+                )
             }
         }
     }
@@ -1429,13 +1469,22 @@ private fun QuizOverlay(
                         .height(54.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    Image(
-                        bitmap = sprites.answerBox,
-                        contentDescription = null,
-                        contentScale = ContentScale.FillBounds,
-                        filterQuality = FilterQuality.None,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    if (UseDarkInputBox) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(PanelInset, RoundedCornerShape(8.dp))
+                                .border(2.5.dp, PanelBorder, RoundedCornerShape(8.dp)),
+                        )
+                    } else {
+                        Image(
+                            bitmap = sprites.answerBox,
+                            contentDescription = null,
+                            contentScale = ContentScale.FillBounds,
+                            filterQuality = FilterQuality.None,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
 
                     BasicTextField(
                         value = answerText,
@@ -1919,13 +1968,22 @@ private fun UploadScoreOverlay(
                     .height(52.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                Image(
-                    bitmap = sprites.answerBox,
-                    contentDescription = null,
-                    contentScale = ContentScale.FillBounds,
-                    filterQuality = FilterQuality.None,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                if (UseDarkInputBox) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(PanelInset, RoundedCornerShape(8.dp))
+                            .border(2.5.dp, PanelBorder, RoundedCornerShape(8.dp)),
+                    )
+                } else {
+                    Image(
+                        bitmap = sprites.answerBox,
+                        contentDescription = null,
+                        contentScale = ContentScale.FillBounds,
+                        filterQuality = FilterQuality.None,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
 
                 BasicTextField(
                     value = playerName,
@@ -2532,6 +2590,7 @@ private fun PixelSkinsIconButton(
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier) {
+        val skinBorderCol = PanelBorder
         RetroSquareIconButton(
             size = size,
             contentDescription = "Bird Skins",
@@ -2540,13 +2599,13 @@ private fun PixelSkinsIconButton(
             val u = this.size.minDimension / 10f
             // Crisp pixel-art bird/egg wardrobe icon
             drawRect(ArcadeGold, topLeft = Offset(2.0f * u, 2.2f * u), size = Size(6.0f * u, 5.4f * u))
-            drawRect(PanelBorder, topLeft = Offset(1.2f * u, 2.8f * u), size = Size(0.8f * u, 4.2f * u))
-            drawRect(PanelBorder, topLeft = Offset(8.0f * u, 2.8f * u), size = Size(0.8f * u, 4.2f * u))
-            drawRect(PanelBorder, topLeft = Offset(2.2f * u, 1.4f * u), size = Size(5.6f * u, 0.8f * u))
-            drawRect(PanelBorder, topLeft = Offset(2.2f * u, 7.6f * u), size = Size(5.6f * u, 0.8f * u))
+            drawRect(skinBorderCol, topLeft = Offset(1.2f * u, 2.8f * u), size = Size(0.8f * u, 4.2f * u))
+            drawRect(skinBorderCol, topLeft = Offset(8.0f * u, 2.8f * u), size = Size(0.8f * u, 4.2f * u))
+            drawRect(skinBorderCol, topLeft = Offset(2.2f * u, 1.4f * u), size = Size(5.6f * u, 0.8f * u))
+            drawRect(skinBorderCol, topLeft = Offset(2.2f * u, 7.6f * u), size = Size(5.6f * u, 0.8f * u))
             // Eye + wing + orange beak
             drawRect(Color.White, topLeft = Offset(5.4f * u, 3.0f * u), size = Size(1.8f * u, 1.8f * u))
-            drawRect(PanelBorder, topLeft = Offset(6.2f * u, 3.6f * u), size = Size(0.8f * u, 1.0f * u))
+            drawRect(skinBorderCol, topLeft = Offset(6.2f * u, 3.6f * u), size = Size(0.8f * u, 1.0f * u))
             drawRect(Color.White, topLeft = Offset(2.6f * u, 4.6f * u), size = Size(2.2f * u, 1.6f * u))
             drawRect(ArcadeCoral, topLeft = Offset(6.6f * u, 5.2f * u), size = Size(2.4f * u, 1.6f * u))
         }
@@ -2578,6 +2637,7 @@ private fun PixelTrophyIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val trophyBorderCol = PanelBorder
     RetroSquareIconButton(
         size = size,
         contentDescription = "Global Leaderboard",
@@ -2593,7 +2653,7 @@ private fun PixelTrophyIconButton(
         drawRect(cup, topLeft = Offset(7.8f * u, 1.8f * u), size = Size(1.4f * u, 2.4f * u))
         drawRect(cup, topLeft = Offset(3.4f * u, 5.2f * u), size = Size(3.2f * u, 1.2f * u))
         drawRect(cup, topLeft = Offset(4.3f * u, 6.4f * u), size = Size(1.4f * u, 1.4f * u))
-        drawRect(PanelBorder, topLeft = Offset(2.4f * u, 7.8f * u), size = Size(5.2f * u, 1.4f * u))
+        drawRect(trophyBorderCol, topLeft = Offset(2.4f * u, 7.8f * u), size = Size(5.2f * u, 1.4f * u))
     }
 }
 

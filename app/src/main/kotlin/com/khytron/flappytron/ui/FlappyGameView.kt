@@ -129,6 +129,14 @@ class FlappyGameView(
     private var birdFrames: Array<Bitmap>
     private var prismaticTrailTimer = 0f
     private var prismaticColorIdx = 0
+    @Volatile
+    private var mirrorMode: Boolean = false
+
+    fun setMirrorMode(enabled: Boolean) {
+        if (mirrorMode == enabled) return
+        mirrorMode = enabled
+        invalidate()
+    }
 
     fun setBirdSkin(skinId: String) {
         val spec = BirdSkinCatalog.findById(skinId)
@@ -403,6 +411,22 @@ class FlappyGameView(
         val blendAlpha = (blend * 255f).roundToInt().coerceIn(0, 255)
         val isBlending = blendAlpha > 0 && curIdx != nextIdx
 
+        // 1. Sky fill
+        val skyColor = if (isBlending) {
+            lerpArgb(curBiome.spec.skyColor, nextBiome.spec.skyColor, blend)
+        } else {
+            curBiome.spec.skyColor
+        }
+        canvas.drawColor(skyColor)
+
+        // Mirror Mode flips the entire game world horizontally around screen center
+        // so pipes flow left-to-right and bird sits on the right facing left with exact hitboxes!
+        val isMirrored = mirrorMode
+        if (isMirrored) {
+            canvas.save()
+            canvas.scale(-1f, 1f, centerX, centerY)
+        }
+
         // Apply damped micro screen-shake on collision impact
         val isShaking = shakeTimer > 0f
         if (isShaking) {
@@ -413,14 +437,6 @@ class FlappyGameView(
             canvas.save()
             canvas.translate(sx, sy)
         }
-
-        // 1. Sky fill
-        val skyColor = if (isBlending) {
-            lerpArgb(curBiome.spec.skyColor, nextBiome.spec.skyColor, blend)
-        } else {
-            curBiome.spec.skyColor
-        }
-        canvas.drawColor(skyColor)
 
         // 2. Seamless parallax background
         val bgWorldHeight = 10.6667f
@@ -646,6 +662,10 @@ class FlappyGameView(
                 clock = clock,
                 isHardMode = engine.hardMode,
             )
+        }
+
+        if (isMirrored) {
+            canvas.restore()
         }
     }
 

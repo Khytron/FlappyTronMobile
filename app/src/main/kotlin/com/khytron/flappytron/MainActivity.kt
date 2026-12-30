@@ -30,6 +30,7 @@ import com.khytron.flappytron.data.LeaderboardRepository
 import com.khytron.flappytron.game.FlappyGameEngine
 import com.khytron.flappytron.game.GameEvent
 import com.khytron.flappytron.game.GamePhase
+import com.khytron.flappytron.ui.AppUiTheme
 import com.khytron.flappytron.ui.FlappyTronScreen
 
 class MainActivity : ComponentActivity() {
@@ -103,6 +104,8 @@ class MainActivity : ComponentActivity() {
             var lastUploadedHardLbScore by remember { mutableIntStateOf(preferences.lastUploadedHardLeaderboardScore) }
             var selectedBirdSkinId by remember { mutableStateOf(preferences.selectedBirdSkinId) }
             var hatchedSkinIds by remember { mutableStateOf(preferences.hatchedSkinIds) }
+            var uiTheme by remember { mutableStateOf(AppUiTheme.fromId(preferences.uiThemeId)) }
+            var mirrorModeEnabled by remember { mutableStateOf(preferences.mirrorModeEnabled) }
             val lifecycleOwner = LocalLifecycleOwner.current
 
             DisposableEffect(lifecycleOwner) {
@@ -147,6 +150,17 @@ class MainActivity : ComponentActivity() {
                 appUpdateManager = appUpdateManager,
                 selectedBirdSkinId = selectedBirdSkinId,
                 hatchedSkinIds = hatchedSkinIds,
+                uiTheme = uiTheme,
+                mirrorModeEnabled = mirrorModeEnabled,
+                onSelectUiTheme = { nextTheme ->
+                    uiTheme = nextTheme
+                    preferences.uiThemeId = nextTheme.id
+                },
+                onToggleMirrorMode = {
+                    val next = !mirrorModeEnabled
+                    mirrorModeEnabled = next
+                    preferences.mirrorModeEnabled = next
+                },
                 onSelectBirdSkin = { skinId ->
                     selectedBirdSkinId = skinId
                     preferences.selectedBirdSkinId = skinId
