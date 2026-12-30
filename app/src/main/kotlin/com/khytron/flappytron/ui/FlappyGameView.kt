@@ -144,7 +144,7 @@ class FlappyGameView(
     @Volatile
     private var mirrorMode: Boolean = false
     @Volatile
-    private var graphicsQuality: GraphicsQuality = GraphicsQuality.MEDIUM
+    private var graphicsQuality: GraphicsQuality = GraphicsQuality.NORMAL
 
     // Bounded 3-biome LRU cache for 4x HD procedural textures (HIGH graphics only)
     private val highResCache = object : LinkedHashMap<Int, HighResBiomeBitmaps>(4, 0.75f, true) {
@@ -190,7 +190,7 @@ class FlappyGameView(
     fun setGraphicsQuality(quality: GraphicsQuality) {
         if (graphicsQuality == quality) return
         graphicsQuality = quality
-        if (quality == GraphicsQuality.HIGH) {
+        if (quality == GraphicsQuality.ADVANCED) {
             requestHighResBiome(engine.currentBiomeIndex)
             requestHighResBiome(engine.nextBiomeIndex)
         }
@@ -698,13 +698,12 @@ class FlappyGameView(
         val rawNextIdx = engine.nextBiomeIndex
         val rawBlend = engine.biomeBlendFraction
         val quality = graphicsQuality
-        val isLow = quality == GraphicsQuality.LOW
-        val isHigh = quality == GraphicsQuality.HIGH
+        val isHigh = quality == GraphicsQuality.ADVANCED
         val renderBlend = FlappyGameEngine.resolveBiomeRenderBlend(
             rawCurrentIndex = rawCurIdx,
             nextIndex = rawNextIdx,
             blendFraction = rawBlend,
-            snapForLowQuality = isLow,
+            snapForLowQuality = false,
         )
         val curIdx = renderBlend.primaryBiomeIndex
         val nextIdx = renderBlend.secondaryBiomeIndex
@@ -958,10 +957,8 @@ class FlappyGameView(
             canvas.drawRect(0f, depthTop, w.toFloat(), depthH, hdBottomDepthPaint)
         }
 
-        // 4b. Subtle pixel floor crack after slamming into the ground (skipped on LOW)
-        if (!isLow) {
-            drawGroundCrack(canvas, centerX, groundTopScreenY, ppu)
-        }
+        // 4b. Subtle pixel floor crack after slamming into the ground
+        drawGroundCrack(canvas, centerX, groundTopScreenY, ppu)
 
         // 4c. Zero-allocation feather puffs, ground-skid dust & collision spark particles
         drawJuiceParticles(canvas, centerX, centerY, ppu)
@@ -1080,13 +1077,11 @@ class FlappyGameView(
         innerStroke: Float = 6f,
     ) {
         val clamped = pulseAlpha.coerceIn(0, 220)
-        if (graphicsQuality != GraphicsQuality.LOW) {
-            val outerAlpha = (clamped * 0.38f).roundToInt().coerceIn(0, 255)
-            strokePaint.color = (outerAlpha shl 24) or rgbColor
-            strokePaint.strokeWidth = outerStroke
-            val outerInset = outerStroke * 0.5f
-            canvas.drawRect(outerInset, outerInset, w - outerInset, h - outerInset, strokePaint)
-        }
+        val outerAlpha = (clamped * 0.38f).roundToInt().coerceIn(0, 255)
+        strokePaint.color = (outerAlpha shl 24) or rgbColor
+        strokePaint.strokeWidth = outerStroke
+        val outerInset = outerStroke * 0.5f
+        canvas.drawRect(outerInset, outerInset, w - outerInset, h - outerInset, strokePaint)
 
         strokePaint.color = (clamped shl 24) or rgbColor
         strokePaint.strokeWidth = innerStroke
@@ -1317,7 +1312,7 @@ class FlappyGameView(
 
             GameModifier.SLOW_MOTION -> {
                 // Translucent cyan hologram afterimages trailing behind the bird (no circle aura)
-                val maxEchoes = echoCount.coerceAtMost(if (graphicsQuality == GraphicsQuality.LOW) 2 else 3)
+                val maxEchoes = echoCount.coerceAtMost(3)
                 for (i in maxEchoes - 1 downTo 0) {
                     val ex = centerX + echoX[i] * ppu
                     val ey = centerY - echoY[i] * ppu
@@ -1713,19 +1708,17 @@ class FlappyGameView(
         if (spec.hasMovingStars) {
             drawMovingStars(
                 canvas, w, groundY, clock, baseAlpha,
-                includeShootingStars = spec.hasShootingStars && quality != GraphicsQuality.LOW,
+                includeShootingStars = spec.hasShootingStars,
                 quality = quality,
             )
         }
 
         if (spec.particleStyle == 0 || spec.particleColors.isEmpty()) return
-        if (spec.particleStyle == 5 && quality == GraphicsQuality.LOW) return
 
         val colors = spec.particleColors
         val count = when (quality) {
-            GraphicsQuality.LOW -> 5
-            GraphicsQuality.MEDIUM -> 11
-            GraphicsQuality.HIGH -> 17
+            GraphicsQuality.NORMAL -> 11
+            GraphicsQuality.ADVANCED -> 17
         }
 
         when (spec.particleStyle) {
@@ -1809,9 +1802,8 @@ class FlappyGameView(
     ) {
         val skyLimit = groundY * 0.62f
         val starCount = when (quality) {
-            GraphicsQuality.LOW -> 6
-            GraphicsQuality.MEDIUM -> 10
-            GraphicsQuality.HIGH -> 18
+            GraphicsQuality.NORMAL -> 10
+            GraphicsQuality.ADVANCED -> 18
         }
         for (i in 0 until starCount) {
             val speed = 10f + (i % 4) * 4.5f
@@ -1915,9 +1907,8 @@ class FlappyGameView(
             }
             val palette = activeSkinSpec.featherPalette
             val puffCount = when (graphicsQuality) {
-                GraphicsQuality.LOW -> 2
-                GraphicsQuality.MEDIUM -> 5
-                GraphicsQuality.HIGH -> 7
+                GraphicsQuality.NORMAL -> 5
+                GraphicsQuality.ADVANCED -> 7
             }
             for (i in 0 until puffCount) {
                 val p = nextJuiceParticle()

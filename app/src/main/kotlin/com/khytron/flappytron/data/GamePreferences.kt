@@ -208,7 +208,7 @@ class GamePreferences(
         private const val KEY_MIRROR_MODE = "mirror_mode_enabled"
         private const val KEY_GRAPHICS_QUALITY = "graphics_quality"
         const val DEFAULT_UI_THEME = "classic"
-        const val DEFAULT_GRAPHICS_QUALITY = "medium"
+        const val DEFAULT_GRAPHICS_QUALITY = "normal"
         private const val LEGACY_EMULATOR_ANDROID_ID = "9774d56d682e549c"
         private const val HEX_CHARS = "0123456789abcdef"
         const val DEFAULT_FLASHCARD_DECK_ID = "default_science"

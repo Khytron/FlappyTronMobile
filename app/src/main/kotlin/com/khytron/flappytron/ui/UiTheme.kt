@@ -5,14 +5,15 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 
-enum class GraphicsQuality(val id: String, val label: String, val description: String) {
-    LOW("low", "LOW", "Smoother 60 FPS & lower battery use on older phones"),
-    MEDIUM("medium", "MED", "Balanced classic visuals (Default)"),
-    HIGH("high", "HIGH", "4x HD detailed ground & pipes, sky lighting & shadows");
+enum class GraphicsQuality(val id: String, val label: String) {
+    NORMAL("normal", "NORMAL"),
+    ADVANCED("advanced", "ADVANCED");
 
     companion object {
-        fun fromId(id: String): GraphicsQuality =
-            entries.firstOrNull { it.id == id } ?: MEDIUM
+        fun fromId(id: String): GraphicsQuality = when (id) {
+            "advanced", "high" -> ADVANCED
+            else -> NORMAL
+        }
     }
 }
 

@@ -183,7 +183,7 @@ fun FlappyTronScreen(
     hatchedSkinIds: Set<String> = setOf(BirdSkinCatalog.DEFAULT_SKIN_ID),
     devUnlockAll: Boolean = false,
     uiTheme: AppUiTheme = AppUiTheme.CLASSIC,
-    graphicsQuality: GraphicsQuality = GraphicsQuality.MEDIUM,
+    graphicsQuality: GraphicsQuality = GraphicsQuality.NORMAL,
     mirrorModeEnabled: Boolean = false,
     onSelectUiTheme: (AppUiTheme) -> Unit = {},
     onSelectGraphicsQuality: (GraphicsQuality) -> Unit = {},

@@ -187,14 +187,6 @@ internal fun SettingsOverlay(
                         }
                     }
                 }
-                Text(
-                    text = graphicsQuality.description,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp,
-                    color = FlappyDarkText,
-                )
             }
 
             Spacer(modifier = Modifier.height(12.dp))
