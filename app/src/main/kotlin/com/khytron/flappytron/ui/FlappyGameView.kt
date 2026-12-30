@@ -72,7 +72,6 @@ class FlappyGameView(
     )
 
     private class HighResBiomeBitmaps(
-        val bg: Bitmap,
         val pipe: Bitmap,
         val pipeTop: Bitmap,
         val ground: Bitmap,
@@ -154,17 +153,19 @@ class FlappyGameView(
     private val highResLock = Any()
     private val highResPending = HashSet<Int>()
 
-    // Cached HD sky / vignette shaders (rebuilt ONLY on viewport resize or biome change)
-    private val hdSkyPaint = Paint(Paint.DITHER_FLAG)
+    // Cached HD atmosphere / vignette shaders (rebuilt ONLY on viewport resize or biome change)
+    private val hdTopAtmospherePaint = Paint(Paint.DITHER_FLAG)
+    private val hdBottomDepthPaint = Paint(Paint.DITHER_FLAG)
     private val hdSunRayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val hdShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val hdCloudPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val hdVignettePaint = Paint(Paint.DITHER_FLAG)
     private val hdOvalRect = RectF()
     private val hdRayPath = Path()
-    private var cachedSkyW = 0
-    private var cachedSkyH = 0
-    private var cachedSkyColor = 0
+    private var cachedTopAtmoH = 0f
+    private var cachedTopAtmoColor = 0
+    private var cachedBottomDepthTop = 0f
+    private var cachedBottomDepthH = 0f
     private var cachedVignetteW = 0
     private var cachedVignetteH = 0
 
@@ -233,78 +234,63 @@ class FlappyGameView(
 
     private fun buildHighResBiome(biomeIndex: Int, base: BiomeBitmaps): HighResBiomeBitmaps {
         val scale = 4
-        // 1. Enhanced 4x HD Background (crisp pixels + soft atmospheric horizon glow)
-        val bgW = base.bg.width * scale
-        val bgH = base.bg.height * scale
-        val bgHd = Bitmap.createScaledBitmap(base.bg, bgW, bgH, false).copy(Bitmap.Config.ARGB_8888, true)
-        run {
-            val c = Canvas(bgHd)
-            val p = Paint(Paint.DITHER_FLAG)
-            val sky = base.spec.skyColor
-            p.shader = LinearGradient(
-                0f, 0f, 0f, bgH.toFloat(),
-                intArrayOf(
-                    Color.argb(58, Color.red(darkenRgb(sky, 0.52f)), Color.green(darkenRgb(sky, 0.52f)), Color.blue(darkenRgb(sky, 0.52f))),
-                    Color.argb(0, 0, 0, 0),
-                    Color.argb(52, Color.red(brightenRgb(sky, 0.42f)), Color.green(brightenRgb(sky, 0.42f)), Color.blue(brightenRgb(sky, 0.42f))),
-                ),
-                floatArrayOf(0f, 0.48f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-            c.drawRect(0f, 0f, bgW.toFloat(), bgH.toFloat(), p)
-        }
 
-        // 2. Enhanced 4x HD Pipe (3D cylindrical sunlight sheen, collar rivets, deep shadow lip!)
+        // 1. Enhanced 4x HD Pipe — per-pixel cylindrical lighting preserving 100% of outlines & alpha!
         val pipeW = base.pipe.width * scale
         val pipeH = base.pipe.height * scale
         val pipeHd = Bitmap.createScaledBitmap(base.pipe, pipeW, pipeH, false).copy(Bitmap.Config.ARGB_8888, true)
         run {
-            val c = Canvas(pipeHd)
-            val p = Paint()
-            val innerX = 2f * scale
-            val innerW = pipeW - 4f * scale
-            val lipH = 12f * scale
-            // Cylindrical horizontal lighting glaze (lit left -> deep shaded right)
-            p.shader = LinearGradient(
-                innerX, 0f, innerX + innerW, 0f,
-                intArrayOf(
-                    Color.argb(42, 255, 255, 238),
-                    Color.argb(66, 255, 255, 245),
-                    Color.argb(12, 255, 255, 255),
-                    Color.argb(0, 0, 0, 0),
-                    Color.argb(58, 8, 12, 24),
-                    Color.argb(88, 6, 8, 18),
-                ),
-                floatArrayOf(0f, 0.16f, 0.34f, 0.52f, 0.80f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-            c.drawRect(innerX, 0f, innerX + innerW, pipeH.toFloat(), p)
-            p.shader = null
-            // Razor specular vertical highlight beam along lit edge
-            p.color = Color.argb(95, 255, 255, 245)
-            c.drawRect(pipeW * 0.18f, 2f * scale, pipeW * 0.23f, pipeH.toFloat() - 2f, p)
-            p.color = Color.argb(55, 255, 255, 255)
-            c.drawRect(pipeW * 0.26f, lipH + 8f, pipeW * 0.285f, pipeH.toFloat() - 2f, p)
-            // Crisp contact shadow directly under pipe collar lip
-            p.color = Color.argb(105, 8, 12, 20)
-            c.drawRect(innerX + 2f, lipH, innerX + innerW - 2f, lipH + 10f, p)
-            p.color = Color.argb(48, 8, 12, 20)
-            c.drawRect(innerX + 2f, lipH + 10f, innerX + innerW - 2f, lipH + 20f, p)
-            // Top rim highlight sheen on collar
-            p.color = Color.argb(82, 255, 255, 240)
-            c.drawRect(innerX + 4f, scale.toFloat(), innerX + innerW - 4f, scale + 5f, p)
-            // Subtle machined rivet dots on collar ends
-            p.color = Color.argb(115, 255, 255, 245)
-            c.drawRect(pipeW * 0.13f, lipH * 0.44f, pipeW * 0.13f + 5f, lipH * 0.44f + 5f, p)
-            c.drawRect(pipeW * 0.82f, lipH * 0.44f, pipeW * 0.82f + 5f, lipH * 0.44f + 5f, p)
-            p.color = Color.argb(110, 12, 16, 26)
-            c.drawRect(pipeW * 0.13f + 2f, lipH * 0.44f + 5f, pipeW * 0.13f + 7f, lipH * 0.44f + 8f, p)
-            c.drawRect(pipeW * 0.82f + 2f, lipH * 0.44f + 5f, pipeW * 0.82f + 7f, lipH * 0.44f + 8f, p)
+            val pixels = IntArray(pipeW * pipeH)
+            pipeHd.getPixels(pixels, 0, pipeW, 0, 0, pipeW, pipeH)
+            val invPipeW = 1f / pipeW.toFloat()
+            for (py in 0 until pipeH) {
+                val lipShadow = if (py in 48..62) (1f - (py - 48f) / 15f) * 0.22f else 0f
+                val topRim = if (py in 4..8) 0.11f else 0f
+                val rowOff = py * pipeW
+                for (px in 0 until pipeW) {
+                    val idx = rowOff + px
+                    val argb = pixels[idx]
+                    val a = (argb ushr 24) and 0xFF
+                    if (a == 0) continue
+                    val r = (argb ushr 16) and 0xFF
+                    val g = (argb ushr 8) and 0xFF
+                    val b = argb and 0xFF
+                    if (r < 68 && g < 68 && b < 68) continue
+
+                    val nx = px * invPipeW
+                    val highlight = (1f - (abs(nx - 0.24f) / 0.14f)).coerceIn(0f, 1f) * 0.16f
+                    val shade = ((nx - 0.56f) / 0.38f).coerceIn(0f, 1f) * 0.18f
+                    val netBoost = highlight + topRim
+                    val netDark = (shade + lipShadow).coerceAtMost(0.35f)
+
+                    var nr = r.toFloat()
+                    var ng = g.toFloat()
+                    var nb = b.toFloat()
+                    if (netBoost > 0f) {
+                        nr += (255f - nr) * netBoost
+                        ng += (255f - ng) * netBoost
+                        nb += (255f - nb) * netBoost
+                    }
+                    if (netDark > 0f) {
+                        val mul = 1f - netDark
+                        nr *= mul
+                        ng *= mul
+                        nb *= mul
+                    }
+                    pixels[idx] = Color.argb(
+                        a,
+                        nr.roundToInt().coerceIn(0, 255),
+                        ng.roundToInt().coerceIn(0, 255),
+                        nb.roundToInt().coerceIn(0, 255),
+                    )
+                }
+            }
+            pipeHd.setPixels(pixels, 0, pipeW, 0, 0, pipeW, pipeH)
         }
         val flipMatrix = Matrix().apply { postScale(1f, -1f) }
         val pipeTopHd = Bitmap.createBitmap(pipeHd, 0, 0, pipeHd.width, pipeHd.height, flipMatrix, false)
 
-        // 3. Enhanced 4x HD Ground (lush flora tufts, biome accents, flowers/leaves/crystals, pebbles & 3D turf shadow!)
+        // 2. Enhanced 4x HD Ground — preserves top outline & pure bottom sand band (ZERO bottom seam!)
         val grW = base.ground.width * scale
         val grH = base.ground.height * scale
         val groundHd = Bitmap.createScaledBitmap(base.ground, grW, grH, false).copy(Bitmap.Config.ARGB_8888, true)
@@ -325,26 +311,25 @@ class FlappyGameView(
             val turfDark = darkenRgb(sampleGrass, 0.68f)
 
             // Crisp shaded horizontal turf overhang shadow for 3D depth separation
-            val trimY = 14f * scale
+            val trimY = 12f * scale
             p.color = Color.argb(72, 18, 12, 8)
-            c.drawRect(0f, trimY, grW.toFloat(), trimY + 8f, p)
+            c.drawRect(0f, trimY, grW.toFloat(), trimY + 6f, p)
             p.color = Color.argb(34, 18, 12, 8)
-            c.drawRect(0f, trimY + 8f, grW.toFloat(), trimY + 18f, p)
+            c.drawRect(0f, trimY + 6f, grW.toFloat(), trimY + 14f, p)
 
-            // Detailed grass blades / flora / crystalline / circuit ridges along upper edge
+            // Detailed grass blades / flora / crystalline / circuit ridges strictly inside turf band (y=6..44)
             val rng = java.util.Random((biomeIndex + 1) * 9173L)
             for (x in 4 until grW - 4 step 8) {
-                val hBlade = 4 + rng.nextInt(10)
-                val jitterY = rng.nextInt(6)
+                val hBlade = 4 + rng.nextInt(9)
+                val topY = 6 + rng.nextInt(8)
+                val botY = (topY + hBlade).coerceAtMost(44)
                 when {
                     isNatural -> {
-                        // Crisp multi-tone pixel grass blade clusters!
                         val bladeCol = if (rng.nextBoolean()) turfLight else turfMid
                         p.color = (0xFF shl 24) or bladeCol
-                        c.drawRect(x.toFloat(), (jitterY + 2).toFloat(), (x + 4).toFloat(), (jitterY + 2 + hBlade).toFloat(), p)
+                        c.drawRect(x.toFloat(), topY.toFloat(), (x + 4).toFloat(), botY.toFloat(), p)
                         p.color = (0xFF shl 24) or turfDark
-                        c.drawRect((x + 3).toFloat(), (jitterY + 4).toFloat(), (x + 5).toFloat(), (jitterY + 2 + hBlade).toFloat(), p)
-                        // Occasional wildflowers / autumn fallen leaves / sakura petals!
+                        c.drawRect((x + 3).toFloat(), (topY + 2).coerceAtMost(botY).toFloat(), (x + 5).toFloat(), botY.toFloat(), p)
                         if (rng.nextInt(7) == 0) {
                             val petal = when (biomeIndex) {
                                 0 -> if (rng.nextBoolean()) 0xFFFFFF else 0xFFE46B
@@ -353,35 +338,34 @@ class FlappyGameView(
                                 else -> accentA
                             }
                             p.color = (0xEE shl 24) or petal
-                            val fy = (3 + rng.nextInt(14)).toFloat()
+                            val fy = (8 + rng.nextInt(14)).toFloat()
                             c.drawRect(x.toFloat(), fy, (x + 6).toFloat(), fy + 4f, p)
                             p.color = Color.argb(230, 255, 224, 92)
                             c.drawRect((x + 2).toFloat(), fy + 1f, (x + 4).toFloat(), fy + 3f, p)
                         }
                     }
                     isCrystalOrIce -> {
-                        // Faceted gleaming frost / crystal glints along surface
                         if (rng.nextInt(3) == 0) {
+                            val fy = (6 + rng.nextInt(14)).toFloat()
+                            val fh = (6 + rng.nextInt(8)).toFloat().coerceAtMost(44f - fy)
                             p.color = Color.argb(180, 255, 255, 255)
-                            c.drawRect(x.toFloat(), (4 + rng.nextInt(12)).toFloat(), (x + 5).toFloat(), (10 + rng.nextInt(10)).toFloat(), p)
+                            c.drawRect(x.toFloat(), fy, (x + 5).toFloat(), fy + fh, p)
                             p.color = (0xAA shl 24) or accentA
-                            c.drawRect((x + 1).toFloat(), (6 + rng.nextInt(10)).toFloat(), (x + 4).toFloat(), (14 + rng.nextInt(8)).toFloat(), p)
+                            c.drawRect((x + 1).toFloat(), (fy + 2f).coerceAtMost(44f), (x + 4).toFloat(), (fy + fh).coerceAtMost(44f), p)
                         }
                     }
                     isCyber -> {
-                        // Crisp glowing neon circuit traces embedded in ground surface
                         if (rng.nextInt(4) == 0) {
                             val traceLen = 14 + rng.nextInt(26)
                             val ty = (18 + rng.nextInt(20)).toFloat()
                             p.color = (0xCC shl 24) or (if (rng.nextBoolean()) accentA else accentB)
                             c.drawRect(x.toFloat(), ty, (x + traceLen).coerceAtMost(grW).toFloat(), ty + 3f, p)
-                            c.drawRect(x.toFloat(), ty - 3f, (x + 5).toFloat(), ty + 6f, p)
+                            c.drawRect(x.toFloat(), ty - 3f, (x + 5).toFloat(), (ty + 6f).coerceAtMost(44f), p)
                         }
                     }
                     isVolcanic -> {
-                        // Glowing ember fissures / lava veins tucked in dark rock
                         if (rng.nextInt(5) == 0) {
-                            val ty = (12 + rng.nextInt(30)).toFloat()
+                            val ty = (12 + rng.nextInt(24)).toFloat()
                             p.color = (0xD8 shl 24) or accentA
                             c.drawRect(x.toFloat(), ty, (x + 10 + rng.nextInt(16)).coerceAtMost(grW).toFloat(), ty + 3f, p)
                             p.color = (0xEE shl 24) or accentB
@@ -389,19 +373,21 @@ class FlappyGameView(
                         }
                     }
                     else -> {
-                        // Fine sandstone/brick micro-ridges & pebbles for desert/steampunk/etc.
+                        val fy = (8 + rng.nextInt(14)).toFloat()
                         p.color = Color.argb(65, 255, 248, 224)
-                        c.drawRect(x.toFloat(), (4 + rng.nextInt(14)).toFloat(), (x + 6).toFloat(), (6 + rng.nextInt(14)).toFloat(), p)
+                        c.drawRect(x.toFloat(), fy, (x + 6).toFloat(), fy + 2f, p)
                     }
                 }
             }
 
-            // Layered shaded pebbles & soil strata across lower soil body (adds crisp richness everywhere!)
+            // Layered shaded pebbles strictly inside y=68..(grH-56) so bottom ~56px stays pure sandColor!
+            val pebbleMinY = 68
+            val pebbleMaxY = (grH - 56 - 9).coerceAtLeast(pebbleMinY + 1)
             val pebbleDark = Color.argb(62, 24, 16, 10)
             val pebbleLight = Color.argb(56, 255, 248, 232)
-            repeat(58) {
+            repeat(42) {
                 val px = rng.nextInt(grW - 14).toFloat()
-                val py = (trimY + 14f + rng.nextInt((grH - trimY.toInt() - 26).coerceAtLeast(10))).toFloat()
+                val py = (pebbleMinY + rng.nextInt(pebbleMaxY - pebbleMinY)).toFloat()
                 val pw = (6 + rng.nextInt(12)).toFloat()
                 val ph = (4 + rng.nextInt(5)).toFloat()
                 p.color = pebbleDark
@@ -409,17 +395,9 @@ class FlappyGameView(
                 p.color = pebbleLight
                 c.drawRect(px, py, px + pw * 0.65f, py + 2f, p)
             }
-            // Subtle soil depth darkening toward bottom of screen
-            p.shader = LinearGradient(
-                0f, trimY, 0f, grH.toFloat(),
-                intArrayOf(Color.argb(0, 0, 0, 0), Color.argb(72, 12, 8, 6)),
-                floatArrayOf(0.25f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-            c.drawRect(0f, trimY, grW.toFloat(), grH.toFloat(), p)
         }
 
-        return HighResBiomeBitmaps(bgHd, pipeHd, pipeTopHd, groundHd)
+        return HighResBiomeBitmaps(pipeHd, pipeTopHd, groundHd)
     }
 
     fun setBirdSkin(skinId: String) {
@@ -701,8 +679,8 @@ class FlappyGameView(
 
         val curHd = if (isHigh) getHighResBiomeOrNull(curIdx) else null
         val nextHd = if (isHigh && isBlending) getHighResBiomeOrNull(nextIdx) else null
-        val curBgBmp = curHd?.bg ?: curBiome.bg
-        val nextBgBmp = nextHd?.bg ?: nextBiome.bg
+        val curBgBmp = curBiome.bg
+        val nextBgBmp = nextBiome.bg
         val curPipeBmp = curHd?.pipe ?: curBiome.pipe
         val nextPipeBmp = nextHd?.pipe ?: nextBiome.pipe
         val curPipeTopBmp = curHd?.pipeTop ?: curBiome.pipeTop
@@ -710,28 +688,13 @@ class FlappyGameView(
         val curGroundBmp = curHd?.ground ?: curBiome.ground
         val nextGroundBmp = nextHd?.ground ?: nextBiome.ground
 
-        // 1. Sky fill (rich multi-stop gradient on HIGH!)
+        // 1. Clean base sky fill
         val skyColor = if (isBlending) {
             lerpArgb(curBiome.spec.skyColor, nextBiome.spec.skyColor, blend)
         } else {
             curBiome.spec.skyColor
         }
-        if (isHigh) {
-            if (cachedSkyW != w || cachedSkyH != h || cachedSkyColor != skyColor) {
-                cachedSkyW = w
-                cachedSkyH = h
-                cachedSkyColor = skyColor
-                hdSkyPaint.shader = LinearGradient(
-                    0f, 0f, 0f, h.toFloat(),
-                    intArrayOf(darkenRgb(skyColor, 0.72f), skyColor, brightenRgb(skyColor, 0.24f)),
-                    floatArrayOf(0f, 0.45f, 1f),
-                    Shader.TileMode.CLAMP,
-                )
-            }
-            canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), hdSkyPaint)
-        } else {
-            canvas.drawColor(skyColor)
-        }
+        canvas.drawColor(skyColor)
 
         // Mirror Mode flips the entire game world horizontally around screen center
         // so pipes flow left-to-right and bird sits on the right facing left with exact hitboxes!
@@ -752,51 +715,9 @@ class FlappyGameView(
             canvas.translate(sx, sy)
         }
 
-        // 1b. HIGH Graphics: Volumetric celestial Sun/Moon orb + soft diagonal god-rays + drifting cloud layer!
         val groundTopScreenY = centerY - FlappyGameEngine.GROUND_TOP_Y * ppu
-        if (isHigh) {
-            val sunX = w * 0.76f
-            val sunY = groundTopScreenY * 0.21f
-            val sunColor = if (curBiome.spec.hasMovingStars) 0xFFE6ECFF.toInt() else 0xFFFFF4C4.toInt()
-            hdSunRayPaint.color = Color.argb(20, Color.red(sunColor), Color.green(sunColor), Color.blue(sunColor))
-            for (r in 0 until 3) {
-                val drift = sin(ambientClockSeconds * 0.28f + r * 1.4f) * w * 0.04f
-                val bx0 = sunX - 24f + (r - 1) * 62f + drift
-                hdRayPath.reset()
-                hdRayPath.moveTo(bx0, sunY)
-                hdRayPath.lineTo(bx0 + 36f, sunY)
-                hdRayPath.lineTo(bx0 - w * 0.30f, groundTopScreenY)
-                hdRayPath.lineTo(bx0 - w * 0.42f, groundTopScreenY)
-                hdRayPath.close()
-                canvas.drawPath(hdRayPath, hdSunRayPaint)
-            }
-            hdSunRayPaint.color = Color.argb(38, Color.red(sunColor), Color.green(sunColor), Color.blue(sunColor))
-            canvas.drawCircle(sunX, sunY, w * 0.16f, hdSunRayPaint)
-            hdSunRayPaint.color = Color.argb(72, Color.red(sunColor), Color.green(sunColor), Color.blue(sunColor))
-            canvas.drawCircle(sunX, sunY, w * 0.095f, hdSunRayPaint)
-            hdSunRayPaint.color = Color.argb(185, 255, 255, 245)
-            canvas.drawCircle(sunX, sunY, w * 0.052f, hdSunRayPaint)
 
-            // Extra depth-parallax soft clouds drifting smoothly in upper sky
-            hdCloudPaint.color = if (curBiome.spec.hasMovingStars) {
-                Color.argb(22, 190, 210, 255)
-            } else {
-                Color.argb(66, 255, 255, 255)
-            }
-            for (ci in 0 until 4) {
-                val cW = w * (0.24f + (ci % 2) * 0.08f)
-                val cH = cW * 0.24f
-                val cSpeed = 14f + ci * 4.5f
-                val cx = w + cW - ((ambientClockSeconds * cSpeed + ci * w * 0.42f) % (w + cW * 2f))
-                val cy = groundTopScreenY * (0.15f + (ci % 3) * 0.11f)
-                hdOvalRect.set(cx - cW * 0.5f, cy - cH * 0.5f, cx + cW * 0.5f, cy + cH * 0.5f)
-                canvas.drawRoundRect(hdOvalRect, cH * 0.5f, cH * 0.5f, hdCloudPaint)
-                hdOvalRect.set(cx - cW * 0.28f, cy - cH * 0.85f, cx + cW * 0.24f, cy + cH * 0.18f)
-                canvas.drawRoundRect(hdOvalRect, cH * 0.5f, cH * 0.5f, hdCloudPaint)
-            }
-        }
-
-        // 2. Seamless parallax background
+        // 2. Seamless parallax background (row-0 extended cleanly above bgTopY — zero top seam!)
         val bgWorldHeight = 10.6667f
         val bgWorldWidth = bgWorldHeight * (curBgBmp.width.toFloat() / curBgBmp.height.toFloat())
         val bgPixelW = (bgWorldWidth * ppu).roundToInt().coerceAtLeast(1)
@@ -807,6 +728,16 @@ class FlappyGameView(
         spritePaint.alpha = 255
         var bx = -bgScrollPx
         while (bx < w) {
+            if (bgTopY > 0) {
+                srcRect.set(0, 0, curBgBmp.width, 1)
+                dstRect.set(bx, 0, bx + bgPixelW + 1, bgTopY + 1)
+                canvas.drawBitmap(curBgBmp, srcRect, dstRect, spritePaint)
+                if (isBlending) {
+                    blendPaint.alpha = blendAlpha
+                    srcRect.set(0, 0, nextBgBmp.width, 1)
+                    canvas.drawBitmap(nextBgBmp, srcRect, dstRect, blendPaint)
+                }
+            }
             dstRect.set(bx, bgTopY, bx + bgPixelW + 1, bgTopY + bgPixelH)
             canvas.drawBitmap(curBgBmp, null, dstRect, spritePaint)
             if (isBlending) {
@@ -814,6 +745,77 @@ class FlappyGameView(
                 canvas.drawBitmap(nextBgBmp, null, dstRect, blendPaint)
             }
             bx += bgPixelW
+        }
+
+        // 2a. HIGH Graphics: Continuous upper-sky depth glaze + soft Sun/Moon + drifting clouds
+        // (Drawn AFTER curBgBmp so nothing is ever clipped or sliced by bgTopY!)
+        if (isHigh) {
+            val atmoH = (groundTopScreenY * 0.42f).coerceAtLeast(1f)
+            if (abs(cachedTopAtmoH - atmoH) > 1f || cachedTopAtmoColor != skyColor) {
+                cachedTopAtmoH = atmoH
+                cachedTopAtmoColor = skyColor
+                val topDark = darkenRgb(skyColor, 0.45f)
+                hdTopAtmospherePaint.shader = LinearGradient(
+                    0f, 0f, 0f, atmoH,
+                    intArrayOf(
+                        Color.argb(38, Color.red(topDark), Color.green(topDark), Color.blue(topDark)),
+                        Color.argb(0, Color.red(topDark), Color.green(topDark), Color.blue(topDark)),
+                    ),
+                    floatArrayOf(0f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            }
+            canvas.drawRect(0f, 0f, w.toFloat(), atmoH, hdTopAtmospherePaint)
+
+            val sunX = w * 0.78f
+            val sunY = groundTopScreenY * 0.19f
+            val sunColor = if (curBiome.spec.hasMovingStars) 0xFFE6ECFF.toInt() else 0xFFFFF4C4.toInt()
+            val shaftEndY = groundTopScreenY * 0.62f
+            hdSunRayPaint.shader = LinearGradient(
+                sunX, sunY, sunX - w * 0.24f, shaftEndY,
+                intArrayOf(
+                    Color.argb(26, Color.red(sunColor), Color.green(sunColor), Color.blue(sunColor)),
+                    Color.argb(0, Color.red(sunColor), Color.green(sunColor), Color.blue(sunColor)),
+                ),
+                floatArrayOf(0f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            for (r in 0 until 2) {
+                val drift = sin(ambientClockSeconds * 0.26f + r * 1.6f) * w * 0.03f
+                val bx0 = sunX - 18f + r * 52f + drift
+                hdRayPath.reset()
+                hdRayPath.moveTo(bx0, sunY)
+                hdRayPath.lineTo(bx0 + 34f, sunY)
+                hdRayPath.lineTo(bx0 - w * 0.24f, shaftEndY)
+                hdRayPath.lineTo(bx0 - w * 0.34f, shaftEndY)
+                hdRayPath.close()
+                canvas.drawPath(hdRayPath, hdSunRayPaint)
+            }
+            hdSunRayPaint.shader = null
+            hdSunRayPaint.color = Color.argb(34, Color.red(sunColor), Color.green(sunColor), Color.blue(sunColor))
+            canvas.drawCircle(sunX, sunY, w * 0.15f, hdSunRayPaint)
+            hdSunRayPaint.color = Color.argb(66, Color.red(sunColor), Color.green(sunColor), Color.blue(sunColor))
+            canvas.drawCircle(sunX, sunY, w * 0.09f, hdSunRayPaint)
+            hdSunRayPaint.color = Color.argb(175, 255, 255, 245)
+            canvas.drawCircle(sunX, sunY, w * 0.05f, hdSunRayPaint)
+
+            // 3 soft drifting upper-sky clouds cleanly inside groundTopScreenY * 0.14..0.30
+            hdCloudPaint.color = if (curBiome.spec.hasMovingStars) {
+                Color.argb(20, 190, 210, 255)
+            } else {
+                Color.argb(56, 255, 255, 255)
+            }
+            for (ci in 0 until 3) {
+                val cW = w * (0.23f + (ci % 2) * 0.07f)
+                val cH = cW * 0.23f
+                val cSpeed = 13f + ci * 4.5f
+                val cx = w + cW - ((ambientClockSeconds * cSpeed + ci * w * 0.48f) % (w + cW * 2f))
+                val cy = groundTopScreenY * (0.14f + ci * 0.08f)
+                hdOvalRect.set(cx - cW * 0.5f, cy - cH * 0.5f, cx + cW * 0.5f, cy + cH * 0.5f)
+                canvas.drawRoundRect(hdOvalRect, cH * 0.5f, cH * 0.5f, hdCloudPaint)
+                hdOvalRect.set(cx - cW * 0.28f, cy - cH * 0.85f, cx + cW * 0.24f, cy + cH * 0.18f)
+                canvas.drawRoundRect(hdOvalRect, cH * 0.5f, cH * 0.5f, hdCloudPaint)
+            }
         }
 
         // 2b. Lightweight per-biome animated atmospheric particles
@@ -835,9 +837,6 @@ class FlappyGameView(
         // 3. Pipes (Ghost Pipes smoothly turn 100% invisible [alpha = 0] before reappearing!)
         val pipePixelW = (FlappyGameEngine.PIPE_WIDTH * ppu).roundToInt().coerceAtLeast(1)
         val pipePixelH = (FlappyGameEngine.PIPE_SPRITE_HEIGHT * ppu).roundToInt().coerceAtLeast(1)
-        val pipeSrcW = curPipeBmp.width
-        val pipeSrcH = curPipeBmp.height
-        val pipeScale = if (curHd != null) 4 else 1
         val pipes = engine.pipes
         val isGhostMode = engine.activeModifier == GameModifier.GHOST_PIPES
 
@@ -860,14 +859,6 @@ class FlappyGameView(
             val topBottomPx = (centerY - pipe.topPipeBottomY * ppu).roundToInt()
             val topSpriteTopPx = topBottomPx - pipePixelH
 
-            // Subtle grounded drop shadow beside pipes on HIGH graphics!
-            if (isHigh) {
-                val shOff = (pipePixelW * 0.14f).coerceAtLeast(8f)
-                hdShadowPaint.color = Color.argb((pipeAlpha * 0.19f).roundToInt().coerceIn(0, 255), 8, 12, 24)
-                canvas.drawRect(rightPx - 4f, bottomTopPx + 4f, rightPx + shOff, groundTopScreenY, hdShadowPaint)
-                canvas.drawRect(rightPx - 4f, 0f, rightPx + shOff, (topBottomPx - 4f).coerceAtLeast(0f), hdShadowPaint)
-            }
-
             // Bottom pipe
             dstRect.set(leftPx, bottomTopPx, rightPx, bottomEndPx)
             canvas.drawBitmap(curPipeBmp, null, dstRect, spritePaint)
@@ -877,10 +868,11 @@ class FlappyGameView(
             }
             if (bottomEndPx < groundTopScreenY) {
                 val extraEnd = ceil(groundTopScreenY).toInt() + 2
-                srcRect.set(0, 24 * pipeScale, pipeSrcW, pipeSrcH - 8 * pipeScale)
                 dstRect.set(leftPx, bottomEndPx - 2, rightPx, extraEnd)
+                srcRect.set(0, (curPipeBmp.height * 0.20f).toInt(), curPipeBmp.width, (curPipeBmp.height * 0.90f).toInt())
                 canvas.drawBitmap(curPipeBmp, srcRect, dstRect, spritePaint)
                 if (isBlending) {
+                    srcRect.set(0, (nextPipeBmp.height * 0.20f).toInt(), nextPipeBmp.width, (nextPipeBmp.height * 0.90f).toInt())
                     canvas.drawBitmap(nextPipeBmp, srcRect, dstRect, blendPaint)
                 }
             }
@@ -893,10 +885,11 @@ class FlappyGameView(
                 canvas.drawBitmap(nextPipeTopBmp, null, dstRect, blendPaint)
             }
             if (topSpriteTopPx > 0) {
-                srcRect.set(0, 24 * pipeScale, pipeSrcW, pipeSrcH - 8 * pipeScale)
                 dstRect.set(leftPx, 0, rightPx, topSpriteTopPx + 2)
+                srcRect.set(0, (curPipeBmp.height * 0.20f).toInt(), curPipeBmp.width, (curPipeBmp.height * 0.90f).toInt())
                 canvas.drawBitmap(curPipeBmp, srcRect, dstRect, spritePaint)
                 if (isBlending) {
+                    srcRect.set(0, (nextPipeBmp.height * 0.20f).toInt(), nextPipeBmp.width, (nextPipeBmp.height * 0.90f).toInt())
                     canvas.drawBitmap(nextPipeBmp, srcRect, dstRect, blendPaint)
                 }
             }
@@ -957,6 +950,23 @@ class FlappyGameView(
                 canvas.drawBitmap(nextGroundBmp, null, dstRect, blendPaint)
             }
             gx += groundPixelW
+        }
+
+        // Seamless bottom earth depth glaze spanning lower floor + sand fill on HIGH (zero bottom seam!)
+        if (isHigh) {
+            val depthTop = groundTopScreenY + groundPixelH * 0.45f
+            val depthH = h.toFloat()
+            if (abs(cachedBottomDepthTop - depthTop) > 1f || abs(cachedBottomDepthH - depthH) > 1f) {
+                cachedBottomDepthTop = depthTop
+                cachedBottomDepthH = depthH
+                hdBottomDepthPaint.shader = LinearGradient(
+                    0f, depthTop, 0f, depthH,
+                    intArrayOf(Color.argb(0, 12, 8, 6), Color.argb(42, 12, 8, 6)),
+                    floatArrayOf(0f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            }
+            canvas.drawRect(0f, depthTop, w.toFloat(), depthH, hdBottomDepthPaint)
         }
 
         // 4b. Subtle pixel floor crack after slamming into the ground (skipped on LOW)
@@ -1054,8 +1064,8 @@ class FlappyGameView(
                 cachedVignetteH = h
                 hdVignettePaint.shader = RadialGradient(
                     w * 0.5f, h * 0.48f, (maxOf(w, h) * 0.78f),
-                    intArrayOf(Color.argb(0, 0, 0, 0), Color.argb(0, 0, 0, 0), Color.argb(68, 6, 10, 22)),
-                    floatArrayOf(0f, 0.58f, 1f),
+                    intArrayOf(Color.argb(0, 0, 0, 0), Color.argb(0, 0, 0, 0), Color.argb(34, 6, 10, 22)),
+                    floatArrayOf(0f, 0.65f, 1f),
                     Shader.TileMode.CLAMP,
                 )
             }

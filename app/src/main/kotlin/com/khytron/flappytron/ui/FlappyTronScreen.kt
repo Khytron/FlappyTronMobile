@@ -24,6 +24,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -1359,11 +1360,20 @@ private fun StartMenuOverlay(
         label = "tapPromptAlpha",
     )
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .navigationBarsPadding(),
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxSize(),
     ) {
+        val aspect = if (maxHeight > 0.dp) maxWidth / maxHeight else 0.56f
+        val worldW = if (aspect < FlappyGameEngine.MIN_WORLD_WIDTH / FlappyGameEngine.PLAYABLE_WORLD_HEIGHT) {
+            FlappyGameEngine.MIN_WORLD_WIDTH
+        } else {
+            FlappyGameEngine.PLAYABLE_WORLD_HEIGHT * aspect
+        }
+        val ppuDp = maxWidth / worldW
+        val bottomPipeTopY = -FlappyGameEngine.INITIAL_GAP_CLEARANCE * 0.5f
+        val bottomPipeMidY = (bottomPipeTopY + FlappyGameEngine.GROUND_TOP_Y) * 0.5f
+        val bottomPipeMidOffsetY = ppuDp * (-bottomPipeMidY)
+
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -1399,55 +1409,55 @@ private fun StartMenuOverlay(
             }
         }
 
-        // Bottom CTA + Modern Mobile 4-Icon Navigation Dock!
-        Column(
+        // Centered right on the middle of the bottom decorative pipe, bigger and bolder
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .offset(y = bottomPipeMidOffsetY)
+                .padding(horizontal = 14.dp)
+                .alpha(promptAlpha),
+        ) {
+            RetroHudBadge(horizontalPadding = 22.dp, verticalPadding = 11.dp) {
+                Text(
+                    text = "TAP ANYWHERE TO PLAY",
+                    fontFamily = pixelFont,
+                    fontSize = 26.sp,
+                    color = FlappyDarkText,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+
+        // Sleek framed Bottom Navigation Dock (Ranks, Decks, Skins, Config)
+        Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 18.dp)
-                .padding(bottom = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(bottom = 14.dp)
+                .widthIn(max = 368.dp)
+                .fillMaxWidth()
+                .background(PanelParchment.copy(alpha = 0.94f), RoundedCornerShape(14.dp))
+                .border(3.dp, PanelBorder, RoundedCornerShape(14.dp))
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(modifier = Modifier.alpha(promptAlpha)) {
-                RetroHudBadge(horizontalPadding = 18.dp, verticalPadding = 8.dp) {
-                    Text(
-                        text = "TAP ANYWHERE TO PLAY",
-                        fontFamily = pixelFont,
-                        fontSize = 20.sp,
-                        color = FlappyDarkText,
-                        textAlign = TextAlign.Center,
-                    )
-                }
+            MenuDockItem(label = "RANKS", pixelFont = pixelFont, modifier = Modifier.weight(1f)) {
+                PixelTrophyIconButton(size = 46.dp, onClick = onLeaderboardClick)
             }
-
-            // Sleek framed Bottom Navigation Dock (Ranks, Decks, Skins, Config)
-            Row(
-                modifier = Modifier
-                    .widthIn(max = 368.dp)
-                    .fillMaxWidth()
-                    .background(PanelParchment.copy(alpha = 0.94f), RoundedCornerShape(14.dp))
-                    .border(3.dp, PanelBorder, RoundedCornerShape(14.dp))
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                MenuDockItem(label = "RANKS", pixelFont = pixelFont, modifier = Modifier.weight(1f)) {
-                    PixelTrophyIconButton(size = 46.dp, onClick = onLeaderboardClick)
-                }
-                MenuDockItem(label = "DECKS", pixelFont = pixelFont, modifier = Modifier.weight(1f)) {
-                    PixelFlashcardsIconButton(size = 46.dp, onClick = onFlashcardsClick)
-                }
-                MenuDockItem(label = "SKINS", pixelFont = pixelFont, modifier = Modifier.weight(1f)) {
-                    PixelSkinsIconButton(
-                        size = 46.dp,
-                        pendingEggCount = pendingEggCount,
-                        onClick = onSkinsClick,
-                    )
-                }
-                MenuDockItem(label = "CONFIG", pixelFont = pixelFont, modifier = Modifier.weight(1f)) {
-                    PixelSettingsIconButton(size = 46.dp, onClick = onSettingsClick)
-                }
+            MenuDockItem(label = "DECKS", pixelFont = pixelFont, modifier = Modifier.weight(1f)) {
+                PixelFlashcardsIconButton(size = 46.dp, onClick = onFlashcardsClick)
+            }
+            MenuDockItem(label = "SKINS", pixelFont = pixelFont, modifier = Modifier.weight(1f)) {
+                PixelSkinsIconButton(
+                    size = 46.dp,
+                    pendingEggCount = pendingEggCount,
+                    onClick = onSkinsClick,
+                )
+            }
+            MenuDockItem(label = "CONFIG", pixelFont = pixelFont, modifier = Modifier.weight(1f)) {
+                PixelSettingsIconButton(size = 46.dp, onClick = onSettingsClick)
             }
         }
     }
