@@ -169,6 +169,7 @@ class FlappyGameView(
     }
     private val hdOvalRect = RectF()
     private val hdRayPath = Path()
+    private val hdMoonCutPath = Path()
     private var hdSunRayShader: LinearGradient? = null
     private var cachedSunW = 0
     private var cachedSunGroundY = 0f
@@ -2207,15 +2208,19 @@ class FlappyGameView(
                 canvas.drawCircle(cx, cy, r * 0.96f, hdCelestialPaint)
             }
 
-            1 -> { // Amber Autumn — low harvest amber-orange sunset sun + crimson-gold rays
-                val ay = cy + groundY * 0.045f
-                drawCelestialShafts(canvas, w, groundY, cx, ay, 0xFF9C4D, 32, alphaScale)
-                hdCelestialPaint.color = argbScaled(42, 0xFF5A26, alphaScale)
-                canvas.drawCircle(cx, ay, r * 2.9f, hdCelestialPaint)
-                hdCelestialPaint.color = argbScaled(88, 0xFF9E42, alphaScale)
-                canvas.drawCircle(cx, ay, r * 1.75f, hdCelestialPaint)
-                hdCelestialPaint.color = argbScaled(210, 0xFFD98A, alphaScale)
-                canvas.drawCircle(cx, ay, r * 1.05f, hdCelestialPaint)
+            1 -> { // Amber Autumn — pale dusk harvest crescent moon opposite the horizon sunset
+                hdCelestialPaint.color = argbScaled(36, 0xFFF2D6, alphaScale)
+                canvas.drawCircle(cx, cy, r * 2.15f, hdCelestialPaint)
+                hdCelestialPaint.color = argbScaled(62, 0xFFE6C2, alphaScale)
+                canvas.drawCircle(cx, cy, r * 1.42f, hdCelestialPaint)
+                hdRayPath.reset()
+                hdRayPath.addCircle(cx, cy, r * 1.04f, Path.Direction.CW)
+                hdMoonCutPath.reset()
+                hdMoonCutPath.addCircle(cx + r * 0.44f, cy - r * 0.16f, r * 0.88f, Path.Direction.CW)
+                hdRayPath.op(hdMoonCutPath, Path.Op.DIFFERENCE)
+                hdCelestialPaint.color = argbScaled(230, 0xFFF6E3, alphaScale)
+                canvas.drawPath(hdRayPath, hdCelestialPaint)
+                drawStarGlint(canvas, cx - r * 1.35f, cy - r * 0.55f, r * 0.28f, 2.5f, argbScaled(195, 0xFFF8E6, alphaScale))
             }
 
             2 -> { // Abyssal Magma — cracked volcanic blood moon / molten core
