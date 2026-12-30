@@ -79,7 +79,7 @@ class FlappyGameView(
 
     private val biomeSpecs: Array<BiomeSpec> = arrayOf(
         // 0 (0): Sunny Meadow — subtle distant animated birds gliding across the sky!
-        BiomeSpec(0xFF4EC0CA.toInt(), 0xFFDED895.toInt(), R.drawable.bg_sky, R.drawable.pipe, R.drawable.ground_tile, 5, intArrayOf(0x275B68, 0xE8F6F8)),
+        BiomeSpec(0xFF54C0C9.toInt(), 0xFFDED798.toInt(), R.drawable.bg_sky, R.drawable.pipe, R.drawable.ground_tile, 5, intArrayOf(0x275B68, 0xE8F6F8)),
         // 1 (40): Amber Autumn
         BiomeSpec(0xFFD66843.toInt(), 0xFFB57B4C.toInt(), R.drawable.bg_biome_1, R.drawable.pipe_biome_1, R.drawable.ground_biome_1, 1, intArrayOf(0xFFD24C, 0xFF6B2B, 0xD9381E)),
         // 2 (80): Abyssal Magma / Underworld
@@ -138,6 +138,7 @@ class FlappyGameView(
     private var activeSkinId: String = BirdSkinCatalog.DEFAULT_SKIN_ID
     private var activeSkinSpec: BirdSkinSpec = BirdSkinCatalog.findById(BirdSkinCatalog.DEFAULT_SKIN_ID)
     private var birdFrames: Array<Bitmap>
+    private val defaultBirdShadowFrames: Array<Bitmap>
     private var prismaticTrailTimer = 0f
     private var prismaticColorIdx = 0
     @Volatile
@@ -157,11 +158,19 @@ class FlappyGameView(
     private val hdTopAtmospherePaint = Paint(Paint.DITHER_FLAG)
     private val hdBottomDepthPaint = Paint(Paint.DITHER_FLAG)
     private val hdSunRayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val hdShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val hdCloudPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val hdVignettePaint = Paint(Paint.DITHER_FLAG)
+    private val birdShadowPaint = Paint().apply {
+        isFilterBitmap = false
+        isDither = false
+        isAntiAlias = false
+    }
     private val hdOvalRect = RectF()
     private val hdRayPath = Path()
+    private var hdSunRayShader: LinearGradient? = null
+    private var cachedSunW = 0
+    private var cachedSunGroundY = 0f
+    private var cachedSunColor = 0
     private var cachedTopAtmoH = 0f
     private var cachedTopAtmoColor = 0
     private var cachedBottomDepthTop = 0f
@@ -511,6 +520,9 @@ class FlappyGameView(
             BitmapFactory.decodeResource(res, R.drawable.bird_02, opts),
             BitmapFactory.decodeResource(res, R.drawable.bird_03, opts),
         )
+        defaultBirdShadowFrames = Array(birdFrames.size) { idx ->
+            buildBirdSilhouetteBitmap(birdFrames[idx])
+        }
         skinFramesCache[BirdSkinCatalog.DEFAULT_SKIN_ID] = birdFrames
 
         // Load Biome 0 synchronously for instant first frame; preload Biomes 1..25 off the UI thread
@@ -523,6 +535,20 @@ class FlappyGameView(
                 }
             }
         }
+    }
+
+    private fun buildBirdSilhouetteBitmap(source: Bitmap): Bitmap {
+        val w = source.width
+        val h = source.height
+        val out = source.copy(Bitmap.Config.ARGB_8888, true)
+        val pixels = IntArray(w * h)
+        out.getPixels(pixels, 0, w, 0, 0, w, h)
+        for (i in pixels.indices) {
+            val a = (pixels[i] ushr 24) and 0xFF
+            pixels[i] = if (a > 0) Color.argb(a, 12, 16, 28) else 0
+        }
+        out.setPixels(pixels, 0, w, 0, 0, w, h)
+        return out
     }
 
     private fun decodeBiome(index: Int): BiomeBitmaps {
@@ -665,20 +691,31 @@ class FlappyGameView(
         val centerX = w * 0.5f
         val centerY = h * 0.5f
 
-        val curIdx = engine.currentBiomeIndex
-        val nextIdx = engine.nextBiomeIndex
-        val blend = engine.biomeBlendFraction
-        val curBiome = getOrLoadBiome(curIdx)
-        val nextBiome = if (nextIdx != curIdx) getOrLoadBiome(nextIdx) else curBiome
-        val rawBlendAlpha = (blend * 255f).roundToInt().coerceIn(0, 255)
+        val rawCurIdx = engine.currentBiomeIndex
+        val rawNextIdx = engine.nextBiomeIndex
+        val rawBlend = engine.biomeBlendFraction
         val quality = graphicsQuality
         val isLow = quality == GraphicsQuality.LOW
         val isHigh = quality == GraphicsQuality.HIGH
-        val blendAlpha = if (isLow && rawBlendAlpha < 24) 0 else if (isLow && rawBlendAlpha > 231) 255 else rawBlendAlpha
-        val isBlending = blendAlpha in 1..254 && curIdx != nextIdx
+        val renderBlend = FlappyGameEngine.resolveBiomeRenderBlend(
+            rawCurrentIndex = rawCurIdx,
+            nextIndex = rawNextIdx,
+            blendFraction = rawBlend,
+            snapForLowQuality = isLow,
+        )
+        val curIdx = renderBlend.primaryBiomeIndex
+        val nextIdx = renderBlend.secondaryBiomeIndex
+        val blendAlpha = renderBlend.blendAlpha
+        val isBlending = renderBlend.isBlending
+        val blend = if (isBlending) rawBlend else 0f
+        val curBiome = getOrLoadBiome(curIdx)
+        val nextBiome = if (isBlending) getOrLoadBiome(nextIdx) else curBiome
 
         val curHd = if (isHigh) getHighResBiomeOrNull(curIdx) else null
         val nextHd = if (isHigh && isBlending) getHighResBiomeOrNull(nextIdx) else null
+        if (isHigh && curIdx < biomeSpecs.lastIndex) {
+            requestHighResBiome(curIdx + 1)
+        }
         val curBgBmp = curBiome.bg
         val nextBgBmp = nextBiome.bg
         val curPipeBmp = curHd?.pipe ?: curBiome.pipe
@@ -717,7 +754,7 @@ class FlappyGameView(
 
         val groundTopScreenY = centerY - FlappyGameEngine.GROUND_TOP_Y * ppu
 
-        // 2. Seamless parallax background (row-0 extended cleanly above bgTopY — zero top seam!)
+        // 2. Seamless parallax background (exact biome skyColor fills above bgTopY cleanly)
         val bgWorldHeight = 10.6667f
         val bgWorldWidth = bgWorldHeight * (curBgBmp.width.toFloat() / curBgBmp.height.toFloat())
         val bgPixelW = (bgWorldWidth * ppu).roundToInt().coerceAtLeast(1)
@@ -728,16 +765,6 @@ class FlappyGameView(
         spritePaint.alpha = 255
         var bx = -bgScrollPx
         while (bx < w) {
-            if (bgTopY > 0) {
-                srcRect.set(0, 0, curBgBmp.width, 1)
-                dstRect.set(bx, 0, bx + bgPixelW + 1, bgTopY + 1)
-                canvas.drawBitmap(curBgBmp, srcRect, dstRect, spritePaint)
-                if (isBlending) {
-                    blendPaint.alpha = blendAlpha
-                    srcRect.set(0, 0, nextBgBmp.width, 1)
-                    canvas.drawBitmap(nextBgBmp, srcRect, dstRect, blendPaint)
-                }
-            }
             dstRect.set(bx, bgTopY, bx + bgPixelW + 1, bgTopY + bgPixelH)
             canvas.drawBitmap(curBgBmp, null, dstRect, spritePaint)
             if (isBlending) {
@@ -750,6 +777,7 @@ class FlappyGameView(
         // 2a. HIGH Graphics: Continuous upper-sky depth glaze + soft Sun/Moon + drifting clouds
         // (Drawn AFTER curBgBmp so nothing is ever clipped or sliced by bgTopY!)
         if (isHigh) {
+            val skyStyleBiome = if (isBlending && blend >= 0.5f) nextBiome else curBiome
             val atmoH = (groundTopScreenY * 0.42f).coerceAtLeast(1f)
             if (abs(cachedTopAtmoH - atmoH) > 1f || cachedTopAtmoColor != skyColor) {
                 cachedTopAtmoH = atmoH
@@ -769,17 +797,23 @@ class FlappyGameView(
 
             val sunX = w * 0.78f
             val sunY = groundTopScreenY * 0.19f
-            val sunColor = if (curBiome.spec.hasMovingStars) 0xFFE6ECFF.toInt() else 0xFFFFF4C4.toInt()
+            val sunColor = if (skyStyleBiome.spec.hasMovingStars) 0xFFE6ECFF.toInt() else 0xFFFFF4C4.toInt()
             val shaftEndY = groundTopScreenY * 0.62f
-            hdSunRayPaint.shader = LinearGradient(
-                sunX, sunY, sunX - w * 0.24f, shaftEndY,
-                intArrayOf(
-                    Color.argb(26, Color.red(sunColor), Color.green(sunColor), Color.blue(sunColor)),
-                    Color.argb(0, Color.red(sunColor), Color.green(sunColor), Color.blue(sunColor)),
-                ),
-                floatArrayOf(0f, 1f),
-                Shader.TileMode.CLAMP,
-            )
+            if (cachedSunW != w || abs(cachedSunGroundY - groundTopScreenY) > 1f || cachedSunColor != sunColor) {
+                cachedSunW = w
+                cachedSunGroundY = groundTopScreenY
+                cachedSunColor = sunColor
+                hdSunRayShader = LinearGradient(
+                    sunX, sunY, sunX - w * 0.24f, shaftEndY,
+                    intArrayOf(
+                        Color.argb(26, Color.red(sunColor), Color.green(sunColor), Color.blue(sunColor)),
+                        Color.argb(0, Color.red(sunColor), Color.green(sunColor), Color.blue(sunColor)),
+                    ),
+                    floatArrayOf(0f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            }
+            hdSunRayPaint.shader = hdSunRayShader
             for (r in 0 until 2) {
                 val drift = sin(ambientClockSeconds * 0.26f + r * 1.6f) * w * 0.03f
                 val bx0 = sunX - 18f + r * 52f + drift
@@ -800,7 +834,7 @@ class FlappyGameView(
             canvas.drawCircle(sunX, sunY, w * 0.05f, hdSunRayPaint)
 
             // 3 soft drifting upper-sky clouds cleanly inside groundTopScreenY * 0.14..0.30
-            hdCloudPaint.color = if (curBiome.spec.hasMovingStars) {
+            hdCloudPaint.color = if (skyStyleBiome.spec.hasMovingStars) {
                 Color.argb(20, 190, 210, 255)
             } else {
                 Color.argb(56, 255, 255, 255)
@@ -980,22 +1014,30 @@ class FlappyGameView(
         // 5. Bird sprite (with smooth velocity-based pitch tilt & subtle ground-slam squash)
         val birdCenterX = centerX + engine.birdX * ppu
         val birdCenterY = centerY - engine.birdY * ppu
-        // Dynamic altitude-aware bird shadow on the ground on HIGH graphics!
-        if (isHigh) {
-            val altitude = (engine.birdY - FlappyGameEngine.GROUND_TOP_Y).coerceIn(0f, 8f)
-            val norm = 1f - altitude / 8f
-            val shAlpha = (norm * 88f).roundToInt().coerceIn(0, 120)
-            val shRx = (0.34f * ppu) * (0.55f + 0.55f * norm)
-            val shRy = (0.09f * ppu) * (0.55f + 0.55f * norm)
-            hdShadowPaint.color = Color.argb(shAlpha, 14, 18, 28)
-            hdOvalRect.set(birdCenterX - shRx, groundTopScreenY + 4f - shRy, birdCenterX + shRx, groundTopScreenY + 4f + shRy)
-            canvas.drawOval(hdOvalRect, hdShadowPaint)
-        }
         val birdScale = engine.effectiveBirdScale
         val birdW = (FlappyGameEngine.BIRD_WIDTH * birdScale * ppu).roundToInt().coerceAtLeast(1)
         val birdH = (FlappyGameEngine.BIRD_HEIGHT * birdScale * ppu).roundToInt().coerceAtLeast(1)
-        val birdLeft = (birdCenterX - birdW * 0.5f).roundToInt()
-        val birdTop = (birdCenterY - birdH * 0.5f).roundToInt()
+
+        // Dynamic altitude-aware bird-shaped silhouette shadow on the ground on HIGH graphics!
+        if (isHigh) {
+            val altitude = (engine.birdY - FlappyGameEngine.GROUND_TOP_Y).coerceIn(0f, 8f)
+            val norm = 1f - altitude / 8f
+            val shAlpha = (28f + norm * 82f).roundToInt().coerceIn(22, 115)
+            val altScale = 0.68f + 0.36f * norm
+            val shW = (birdW * altScale).roundToInt().coerceAtLeast(1)
+            val shH = (birdH * 0.42f * altScale).roundToInt().coerceAtLeast(1)
+            val shCenterX = birdCenterX + 4f
+            val shCenterY = groundTopScreenY + shH * 0.38f
+            val shadowFrame = defaultBirdShadowFrames[engine.wingFrameIndex.coerceIn(0, defaultBirdShadowFrames.lastIndex)]
+            birdShadowPaint.alpha = shAlpha
+            dstRect.set(
+                (shCenterX - shW * 0.5f).roundToInt(),
+                (shCenterY - shH * 0.5f).roundToInt(),
+                (shCenterX + shW * 0.5f).roundToInt(),
+                (shCenterY + shH * 0.5f).roundToInt(),
+            )
+            canvas.drawBitmap(shadowFrame, null, dstRect, birdShadowPaint)
+        }
 
         val frame = birdFrames[engine.wingFrameIndex.coerceIn(0, birdFrames.lastIndex)]
         val drawScaleW = frame.width.toFloat() / 17f
@@ -1330,11 +1372,13 @@ class FlappyGameView(
                         else -> 40
                     }
                     echoPaint.alpha = alpha
+                    val echoW = birdW * (frame.width.toFloat() / 17f)
+                    val echoH = birdH * (frame.height.toFloat() / 12f)
                     dstRect.set(
-                        (ex - birdW * 0.5f).roundToInt(),
-                        (ey - birdH * 0.5f).roundToInt(),
-                        (ex + birdW * 0.5f).roundToInt(),
-                        (ey + birdH * 0.5f).roundToInt(),
+                        (ex - echoW * 0.5f).roundToInt(),
+                        (ey - echoH * 0.5f).roundToInt(),
+                        (ex + echoW * 0.5f).roundToInt(),
+                        (ey + echoH * 0.5f).roundToInt(),
                     )
                     canvas.save()
                     canvas.rotate(echoTilt[i], ex, ey)

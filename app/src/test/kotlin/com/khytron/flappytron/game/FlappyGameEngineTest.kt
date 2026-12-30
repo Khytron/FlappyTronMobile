@@ -901,4 +901,30 @@ class FlappyGameEngineTest {
         assertEquals(1.0f, devEngine.speedMultiplier, 0.001f)
         assertEquals(GameModifier.NONE, devEngine.activeModifier)
     }
+
+    @Test
+    fun biomeRenderBlendAdvancesCleanlyAtFullAlphaWithoutSnappingBack() {
+        val start = FlappyGameEngine.resolveBiomeRenderBlend(0, 1, 0.0f)
+        assertEquals(0, start.primaryBiomeIndex)
+        assertFalse(start.isBlending)
+
+        val mid = FlappyGameEngine.resolveBiomeRenderBlend(0, 1, 0.5f)
+        assertEquals(0, mid.primaryBiomeIndex)
+        assertEquals(1, mid.secondaryBiomeIndex)
+        assertTrue(mid.blendAlpha in 126..129)
+        assertTrue(mid.isBlending)
+
+        // Exact flicker window where rawAlpha rounded to 255 while rawCurrentIndex was still 0
+        val nearEnd = FlappyGameEngine.resolveBiomeRenderBlend(0, 1, 0.9985f, snapForLowQuality = false)
+        assertEquals(1, nearEnd.primaryBiomeIndex)
+        assertFalse(nearEnd.isBlending)
+
+        val lowSnapEnd = FlappyGameEngine.resolveBiomeRenderBlend(0, 1, 0.95f, snapForLowQuality = true)
+        assertEquals(1, lowSnapEnd.primaryBiomeIndex)
+        assertFalse(lowSnapEnd.isBlending)
+
+        val locked = FlappyGameEngine.resolveBiomeRenderBlend(25, 25, 0.0f)
+        assertEquals(25, locked.primaryBiomeIndex)
+        assertFalse(locked.isBlending)
+    }
 }

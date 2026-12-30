@@ -5,6 +5,7 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.round
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -52,6 +53,13 @@ sealed interface GameEvent {
     data class HighScoreUpdated(val highScore: Int, val isHardMode: Boolean = false) : GameEvent
     data class EligibleScoreRecorded(val score: Int, val isHardMode: Boolean) : GameEvent
 }
+
+data class BiomeRenderBlend(
+    val primaryBiomeIndex: Int,
+    val secondaryBiomeIndex: Int,
+    val blendAlpha: Int,
+    val isBlending: Boolean,
+)
 
 data class PipePair(
     val id: Long,
@@ -189,6 +197,33 @@ class FlappyGameEngine(
                 else -> (t - fadeInStart) / fadeIn
             }
             return (norm.coerceIn(0f, 1f) * 255f).toInt()
+        }
+
+        fun resolveBiomeRenderBlend(
+            rawCurrentIndex: Int,
+            nextIndex: Int,
+            blendFraction: Float,
+            snapForLowQuality: Boolean = false,
+        ): BiomeRenderBlend {
+            if (rawCurrentIndex == nextIndex) {
+                return BiomeRenderBlend(
+                    primaryBiomeIndex = rawCurrentIndex,
+                    secondaryBiomeIndex = rawCurrentIndex,
+                    blendAlpha = 0,
+                    isBlending = false,
+                )
+            }
+            val rawAlpha = (blendFraction * 255f).roundToInt().coerceIn(0, 255)
+            val alpha = when {
+                snapForLowQuality && rawAlpha < 24 -> 0
+                snapForLowQuality && rawAlpha > 231 -> 255
+                else -> rawAlpha
+            }
+            return when {
+                alpha <= 0 -> BiomeRenderBlend(rawCurrentIndex, nextIndex, 0, false)
+                alpha >= 255 -> BiomeRenderBlend(nextIndex, nextIndex, 0, false)
+                else -> BiomeRenderBlend(rawCurrentIndex, nextIndex, alpha, true)
+            }
         }
 
         val PLAYABLE_MODIFIERS: List<GameModifier> = listOf(
