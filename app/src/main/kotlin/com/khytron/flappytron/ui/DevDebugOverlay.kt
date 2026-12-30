@@ -236,7 +236,7 @@ internal fun DevDebugOverlay(
                             text = "GAME MODE",
                             fontFamily = pixelFont,
                             fontSize = 15.sp,
-                            color = ArcadePurple,
+                            color = AccentPurpleText,
                         )
                         DebugLockPill(
                             locked = isModifierLocked,

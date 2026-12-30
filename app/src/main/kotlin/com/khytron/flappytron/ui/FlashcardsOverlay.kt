@@ -842,7 +842,7 @@ private fun DeckDetailContent(
             text = "Practice mode: PB & Leaderboard require the Default deck",
             fontFamily = FontFamily.Monospace,
             fontSize = 10.sp,
-            color = ArcadePurple,
+            color = AccentPurpleText,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -970,7 +970,7 @@ private fun FlashcardItemRow(
                 fontWeight = FontWeight.Bold,
                 fontSize = 12.sp,
                 lineHeight = 17.sp,
-                color = ArcadeGreen,
+                color = AccentGreenText,
             )
             if (question.hint.isNotBlank()) {
                 Text(
@@ -978,7 +978,7 @@ private fun FlashcardItemRow(
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     lineHeight = 16.sp,
-                    color = ArcadePurple,
+                    color = AccentPurpleText,
                 )
             } else {
                 Text(
@@ -1095,7 +1095,7 @@ private fun EditQuestionContent(
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.Bold,
             fontSize = 12.sp,
-            color = ArcadePurple,
+            color = AccentPurpleText,
         )
 
         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {

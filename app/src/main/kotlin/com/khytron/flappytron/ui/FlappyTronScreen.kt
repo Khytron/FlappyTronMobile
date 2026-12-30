@@ -995,7 +995,7 @@ private fun CenterWarningAlert(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            val warnBorder = PanelBorder
+            val warnBorder = OnBrightBadgeText
             Canvas(modifier = Modifier.size(64.dp)) {
                 val w = size.width
                 val h = size.height
@@ -1067,11 +1067,11 @@ private fun CenterEffectPopup(
             ),
             exit = fadeOut(tween(240)) + scaleOut(targetScale = 1.08f, animationSpec = tween(240)),
         ) {
-            val accentColor = if (lastNonEmptyText.contains("NORMAL")) ArcadeGreen else ArcadeGold
+            val accentColor = if (lastNonEmptyText.contains("NORMAL")) Color(0xFF4ADE80) else ArcadeGold
             Box(
                 modifier = Modifier
-                    .alpha(0.88f)
-                    .background(Color(0x992F241C), RoundedCornerShape(8.dp))
+                    .alpha(0.94f)
+                    .background(Color(0xCC181B24), RoundedCornerShape(8.dp))
                     .border(2.dp, accentColor, RoundedCornerShape(8.dp))
                     .padding(horizontal = 18.dp, vertical = 8.dp),
             ) {
@@ -1080,7 +1080,7 @@ private fun CenterEffectPopup(
                     fontFamily = pixelFont,
                     fontSize = 28.sp,
                     color = accentColor,
-                    shadowColor = PanelBorder,
+                    shadowColor = TextShadowInk,
                 )
             }
         }
@@ -1387,7 +1387,7 @@ private fun StartMenuOverlay(
                 fontFamily = pixelFont,
                 fontSize = 46.sp,
                 color = ArcadeGold,
-                shadowColor = PanelBorder,
+                shadowColor = TextShadowInk,
             )
 
             if (activeDeckIsCustom && activeDeckTitle.isNotBlank()) {
@@ -1846,7 +1846,7 @@ private fun CountdownOverlay(
             style = TextStyle(
                 platformStyle = PlatformTextStyle(includeFontPadding = false),
                 shadow = Shadow(
-                    color = PanelBorder,
+                    color = TextShadowInk,
                     offset = Offset(6f, 8f),
                     blurRadius = 0f,
                 ),
@@ -1891,7 +1891,7 @@ private fun GameOverOverlay(
                 fontFamily = pixelFont,
                 fontSize = 50.sp,
                 color = ArcadeCoral,
-                shadowColor = PanelBorder,
+                shadowColor = TextShadowInk,
             )
 
             RetroPixelPanel(
@@ -2900,7 +2900,7 @@ private fun RetroTextButton(
                 text = label,
                 fontFamily = pixelFont,
                 fontSize = fontSize,
-                color = ArcadeGreen,
+                color = AccentGreenText,
                 textAlign = TextAlign.Center,
             )
         }
@@ -2918,7 +2918,7 @@ private fun StatColumn(
             text = label,
             fontFamily = pixelFont,
             fontSize = 16.sp,
-            color = ArcadeAmber,
+            color = AccentAmberText,
         )
         Text(
             text = value,
@@ -3121,7 +3121,7 @@ private fun HardModeLockedOverlay(
                     text = "CURRENT PB: $currentHighScore / ${FlappyGameEngine.HARD_MODE_UNLOCK_PB}",
                     fontFamily = pixelFont,
                     fontSize = 16.sp,
-                    color = ArcadeAmber,
+                    color = AccentAmberText,
                 )
             }
 

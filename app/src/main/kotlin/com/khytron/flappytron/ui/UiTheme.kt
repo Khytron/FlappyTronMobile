@@ -39,6 +39,7 @@ data class UiThemePalette(
     val placeholderText: Color,
     val greenText: Color,
     val amberText: Color,
+    val purpleText: Color,
     val panelSurface: Color,
     val panelInset: Color,
     val panelBevelBottom: Color,
@@ -59,6 +60,7 @@ val ClassicUiPalette = UiThemePalette(
     placeholderText = Color(0x887A7A7A),
     greenText = Color(0xFF1F9D38),
     amberText = Color(0xFFE59226),
+    purpleText = Color(0xFF7B4AC7),
     panelSurface = Color(0xFFF5E8C3),
     panelInset = Color(0xFFE7D4A3),
     panelBevelBottom = Color(0xFFCBB47E),
@@ -79,6 +81,7 @@ val DarkUiPalette = UiThemePalette(
     placeholderText = Color(0xFFB4C3DE),
     greenText = Color(0xFF4ADE80),
     amberText = Color(0xFFFFCA4F),
+    purpleText = Color(0xFFC084FC),
     panelSurface = Color(0xFF1A2030),
     panelInset = Color(0xFF101522),
     panelBevelBottom = Color(0xFF33415C),
@@ -99,6 +102,7 @@ val CyberUiPalette = UiThemePalette(
     placeholderText = Color(0xFFB99CE0),
     greenText = Color(0xFF4ADE80),
     amberText = Color(0xFFFFD166),
+    purpleText = Color(0xFFD8B4FE),
     panelSurface = Color(0xFF1F1438),
     panelInset = Color(0xFF130B26),
     panelBevelBottom = Color(0xFF422873),
@@ -119,6 +123,9 @@ val LocalUiThemePalette = compositionLocalOf { ClassicUiPalette }
 // Dark ink for text drawn on bright fixed badges (gold/silver/bronze) regardless of theme
 internal val OnBrightBadgeText = Color(0xFF1F160E)
 
+// Fixed deep shadow ink so floating arcade text stays crisp in Dark/Cyber themes too
+internal val TextShadowInk = Color(0xFF1A1412)
+
 internal val FlappyDarkText: Color
     @Composable @ReadOnlyComposable get() = LocalUiThemePalette.current.primaryText
 
@@ -130,6 +137,9 @@ internal val AccentGreenText: Color
 
 internal val AccentAmberText: Color
     @Composable @ReadOnlyComposable get() = LocalUiThemePalette.current.amberText
+
+internal val AccentPurpleText: Color
+    @Composable @ReadOnlyComposable get() = LocalUiThemePalette.current.purpleText
 
 internal val PanelParchment: Color
     @Composable @ReadOnlyComposable get() = LocalUiThemePalette.current.panelSurface

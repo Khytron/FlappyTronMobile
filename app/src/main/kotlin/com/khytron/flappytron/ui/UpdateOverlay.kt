@@ -247,7 +247,7 @@ internal fun UpdateAvailableOverlay(
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
-                        color = ArcadeGreen,
+                        color = AccentGreenText,
                         textAlign = TextAlign.Center,
                     )
                     Spacer(modifier = Modifier.height(12.dp))
