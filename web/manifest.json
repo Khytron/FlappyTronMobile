@@ -1,0 +1,22 @@
+{
+  "name": "FlappyTron",
+  "short_name": "FlappyTron",
+  "description": "Retro arcade Flappy Bird with a Science & CS Quiz twist, 26 biomes, 15 modes, 17 bird skins, and a live global leaderboard.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#54C0C9",
+  "theme_color": "#54C0C9",
+  "icons": [
+    {
+      "src": "assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
